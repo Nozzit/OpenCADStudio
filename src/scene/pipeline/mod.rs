@@ -428,6 +428,8 @@ pub struct Pipeline {
     /// viewport rect. Recomputed by `compute_wipeout_lod`.
     wipeout_skip_flags: Vec<bool>,
     gpu_images: Vec<ImageGpu>,
+    /// `gpu_images` back to front, for the raster underlay.
+    image_underlay_draws: Vec<(usize, std::ops::Range<u32>)>,
     gpu_point_clouds: point_cloud_gpu::PointCloudGpu,
     /// Batched mesh geometry — every solid's LOD0 concatenated into a few large
     /// buffers so the whole set draws in a handful of calls instead of one per
@@ -2538,6 +2540,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         images: &[ImageModel],
     ) {
         self.gpu_images = ImageGpu::from_models(device, queue, images, &self.image_bgl1);
+        self.image_underlay_draws = image_gpu::underlay_draws(&self.gpu_images);
     }
 
     pub fn upload_point_clouds(
@@ -2929,14 +2932,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
-    /// The raster images, in the order `ImageGpu::from_models` built them.
-    fn draw_images<'pass>(
-        &'pass self,
-        pass: &mut wgpu::RenderPass<'pass>,
-        pipeline: &'pass wgpu::RenderPipeline,
-        stencil_ref: u32,
-    ) {
-        pass.set_pipeline(pipeline);
+    /// The raster images in the scene, in the order `ImageGpu::from_models`
+    /// built them.
+    fn draw_images<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>, stencil_ref: u32) {
+        pass.set_pipeline(&self.image_pipeline);
         pass.set_bind_group(0, &self.uniform_bind_group, &[]);
         pass.set_stencil_reference(stencil_ref);
         for img in self.gpu_images.iter() {
@@ -2944,6 +2943,25 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             pass.set_vertex_buffer(0, img.vertex_buffer.slice(..));
             pass.set_vertex_buffer(1, img.instance_buffer.slice(..));
             pass.draw(0..img.vertex_count, 0..img.instance_count);
+        }
+    }
+
+    /// The raster underlay: every placement back to front in DRAWORDER,
+    /// blended over the one below and leaving no depth behind.
+    fn draw_image_underlay<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        stencil_ref: u32,
+    ) {
+        pass.set_pipeline(&self.image_underlay_pipeline);
+        pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        pass.set_stencil_reference(stencil_ref);
+        for (index, instances) in &self.image_underlay_draws {
+            let img = &self.gpu_images[*index];
+            pass.set_bind_group(1, &img.bind_group, &[]);
+            pass.set_vertex_buffer(0, img.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, img.instance_buffer.slice(..));
+            pass.draw(0..img.vertex_count, instances.clone());
         }
     }
 
@@ -3109,44 +3127,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.draw(0..3, 0..1);
                 }
                 if underlay {
-                    self.draw_images(&mut pass, &self.image_underlay_pipeline, stencil_ref);
-                } else {
-                    self.draw_hatches(&mut pass, stencil_ref);
+                    self.draw_image_underlay(&mut pass, stencil_ref);
                 }
-            }
-
-            // ── Pass 1b: hatch fills over the raster underlay ─────────────────
-            // The underlay's depth only ranked the rasters among themselves;
-            // clearing it lets the whole scene draw over them.
-            if underlay {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("hatch.over_underlay_pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: msaa,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        // Keep the viewport clip stamped in pass 1.
-                        stencil_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
                 self.draw_hatches(&mut pass, stencil_ref);
             }
 
@@ -3179,7 +3161,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     multiview_mask: None,
                 });
                 pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                self.draw_images(&mut pass, &self.image_pipeline, stencil_ref);
+                self.draw_images(&mut pass, stencil_ref);
             }
 
             // ── Pass 3: point clouds ──────────────────────────────────────────
@@ -4285,6 +4267,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_wipeouts.clear();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
+        self.image_underlay_draws.clear();
         self.gpu_mesh_batch = Default::default();
         self.gpu_mesh_dynamic.clear();
         self.mesh_disabled_chunks.clear();

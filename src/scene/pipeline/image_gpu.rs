@@ -105,6 +105,8 @@ pub struct ImageGpu {
     /// more when the raster is clipped to a triangulated polygon.
     pub vertex_count: u32,
     pub instance_count: u32,
+    /// Each instance's DRAWORDER, as in `instance_buffer`.
+    pub instance_orders: Arc<[f32]>,
     pub bind_group: wgpu::BindGroup,
     _texture: wgpu::Texture,
     _sampler: Arc<wgpu::Sampler>,
@@ -211,6 +213,7 @@ impl ImageGpu {
                 }
             })
             .collect();
+        let instance_orders: Arc<[f32]> = instances.iter().map(|i| i.draw_depth).collect();
         let instance_buffer = Arc::new(super::gpu_upload::upload_buffer(
             device,
             queue,
@@ -284,6 +287,7 @@ impl ImageGpu {
                     instance_buffer: Arc::clone(&instance_buffer),
                     vertex_count: verts.len() as u32,
                     instance_count: instances.len() as u32,
+                    instance_orders: Arc::clone(&instance_orders),
                     bind_group,
                     _texture: texture,
                     _sampler: Arc::clone(sampler),
@@ -567,4 +571,63 @@ fn interpolate3(start: [f32; 3], end: [f32; 3], t: f32) -> [f32; 3] {
         start[1] + (end[1] - start[1]) * t,
         start[2] + (end[2] - start[2]) * t,
     ]
+}
+
+/// The draws of the raster underlay, back to front: `(image, instances)`
+/// pairs in DRAWORDER, every placement on its own so one block's rasters can
+/// fall between another's. Equal orders keep the upload order. Runs of
+/// neighbouring instances of one image merge into one draw.
+pub(super) fn underlay_draws(images: &[ImageGpu]) -> Vec<(usize, std::ops::Range<u32>)> {
+    back_to_front(images.iter().map(|image| &*image.instance_orders))
+}
+
+fn back_to_front<'a>(
+    orders: impl Iterator<Item = &'a [f32]>,
+) -> Vec<(usize, std::ops::Range<u32>)> {
+    let mut placements: Vec<(f32, usize, u32)> = orders
+        .enumerate()
+        .flat_map(|(image, orders)| {
+            orders
+                .iter()
+                .enumerate()
+                .map(move |(instance, &order)| (order, image, instance as u32))
+        })
+        .collect();
+    placements.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut draws: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
+    for (_, image, instance) in placements {
+        match draws.last_mut() {
+            Some((last, range)) if *last == image && range.end == instance => range.end += 1,
+            _ => draws.push((image, instance..instance + 1)),
+        }
+    }
+    draws
+}
+
+#[cfg(test)]
+mod underlay_tests {
+    use super::back_to_front;
+
+    #[test]
+    fn underlay_draws_rasters_back_to_front_per_placement() {
+        // Image 0 is a block raster placed twice, around image 1.
+        let block: &[f32] = &[0.6, 0.2];
+        let photo: &[f32] = &[0.4];
+        assert_eq!(
+            back_to_front([block, photo].into_iter()),
+            vec![(0, 1..2), (1, 0..1), (0, 0..1)]
+        );
+    }
+
+    #[test]
+    fn underlay_merges_neighbouring_placements_and_keeps_ties_in_order() {
+        let tile_a: &[f32] = &[0.1, 0.2, 0.3];
+        let tile_b: &[f32] = &[0.1, 0.2, 0.3];
+        assert_eq!(
+            back_to_front([tile_a, tile_b].into_iter()),
+            vec![(0, 0..1), (1, 0..1), (0, 1..2), (1, 1..2), (0, 2..3), (1, 2..3)]
+        );
+        let sorted: &[f32] = &[-0.5, 0.0, 0.5];
+        assert_eq!(back_to_front([sorted].into_iter()), vec![(0, 0..3)]);
+    }
 }

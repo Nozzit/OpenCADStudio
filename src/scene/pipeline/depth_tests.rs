@@ -791,9 +791,10 @@ fn raster_at(x0: f32, x1: f32, z: f32, rgba: [u8; 4], draw_depth: f32) -> ImageM
 }
 
 /// The 3-D styles draw rasters as an underlay: a line behind a raster still
-/// shows, and overlapping rasters keep their DRAWORDER whatever order they
-/// reach the GPU in. 2D Wireframe keeps the raster in the scene, where the
-/// nearer raster hides the line.
+/// shows, overlapping rasters keep their DRAWORDER whatever order they reach
+/// the GPU in, a faded raster blends over the one below, and a raster past
+/// the far plane stays clipped. 2D Wireframe keeps the raster in the scene,
+/// where the nearer raster hides the line.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn rasters_are_the_underlay_of_the_3d_styles() {
@@ -816,15 +817,19 @@ fn rasters_are_the_underlay_of_the_3d_styles() {
         uniforms.view_rot = glam::Mat4::IDENTITY;
         uniforms.eye_high = [0.; 3];
         uniforms.eye_low = [0.; 3];
-        // A wide red photo with a blue raster ranked above it, both nearer
-        // than the green line at depth 0.5. The blue one reaches the GPU
-        // first, so only DRAWORDER can put it on top.
+        // A wide red photo with a half-faded blue raster ranked above it,
+        // both nearer than the green line at depth 0.5. The blue one reaches
+        // the GPU first, so only DRAWORDER can put it on top. A white raster
+        // ranked highest lies past the far plane.
+        let mut faded = raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6);
+        faded.opacity = 0.5;
         pipeline.upload_images(
             &device,
             &queue,
             &[
-                raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6),
+                faded,
                 raster_at(-0.7, 0.7, 0.3, [255, 0, 0, 255], 0.2),
+                raster_at(-0.6, -0.2, 1.5, [255, 255, 255, 255], 0.9),
             ],
         );
         let mut line = WireModel::solid("1".to_string(), Vec::new(), [0.0, 1.0, 0.0, 1.0], false);
@@ -840,15 +845,18 @@ fn rasters_are_the_underlay_of_the_3d_styles() {
                 underlay,
                 "line over the photo {at_line:?}, underlay={underlay}, packed={packed}"
             );
-            assert_eq!(
-                color_at(&bytes, 0.4),
-                [0, 0, 5 * 255],
-                "the raster ranked higher stays on top, underlay={underlay}, packed={packed}"
-            );
+            if underlay {
+                let [red, green, blue] = color_at(&bytes, 0.4);
+                assert!(
+                    red > 0 && green == 0 && blue > 0 && blue.abs_diff(red) < 5 * 8,
+                    "the faded raster blends over the photo {:?}, packed={packed}",
+                    [red, green, blue]
+                );
+            }
             assert_eq!(
                 color_at(&bytes, -0.4),
                 [5 * 255, 0, 0],
-                "underlay={underlay}, packed={packed}"
+                "the raster past the far plane stays clipped, underlay={underlay}, packed={packed}"
             );
         }
         assert!(

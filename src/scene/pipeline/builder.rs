@@ -1684,16 +1684,17 @@ impl Pipeline {
             ))),
         });
 
-        // `vs_main` places a raster at its depth with the draw-order bias, the
-        // 2D Wireframe way; `vs_underlay` orders rasters by DRAWORDER alone for
-        // the underlay the 3-D styles draw first (see `Pipeline::render`).
-        let image_pipeline_for = |label: &'static str, vertex_entry: &'static str| {
+        // In the scene a raster meets the rest at its depth with the draw-order
+        // bias, the 2D Wireframe way. The underlay of the 3-D styles neither
+        // tests nor writes depth: the rasters draw back to front in DRAWORDER
+        // and the rest of the scene over them (see `Pipeline::render`).
+        let image_pipeline_for = |label: &'static str, in_scene: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&image_layout),
                 vertex: wgpu::VertexState {
                     module: &image_shader,
-                    entry_point: Some(vertex_entry),
+                    entry_point: Some("vs_main"),
                     buffers: &[
                         image_gpu::ImageVertex::layout(),
                         image_gpu::ImageInstance::layout(),
@@ -1707,8 +1708,12 @@ impl Pipeline {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24PlusStencil8,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    depth_write_enabled: Some(in_scene),
+                    depth_compare: Some(if in_scene {
+                        wgpu::CompareFunction::LessEqual
+                    } else {
+                        wgpu::CompareFunction::Always
+                    }),
                     stencil: content_stencil.clone(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -1731,8 +1736,8 @@ impl Pipeline {
                 cache: None,
             })
         };
-        let image_pipeline = image_pipeline_for("image.pipeline", "vs_main");
-        let image_underlay_pipeline = image_pipeline_for("image.underlay_pipeline", "vs_underlay");
+        let image_pipeline = image_pipeline_for("image.pipeline", true);
+        let image_underlay_pipeline = image_pipeline_for("image.underlay_pipeline", false);
 
         // ── Point cloud sprites ────────────────────────────────────────────
         let point_cloud_bgl1 = point_cloud_gpu::params_layout(device);
@@ -2091,6 +2096,7 @@ impl Pipeline {
             gpu_wipeouts: vec![],
             wipeout_skip_flags: vec![],
             gpu_images: vec![],
+            image_underlay_draws: Vec::new(),
             gpu_point_clouds,
             gpu_mesh_batch: Default::default(),
             gpu_mesh_dynamic: vec![],
