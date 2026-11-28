@@ -757,3 +757,399 @@ fn hatch_fills_are_drawn_at_their_plane_height() {
         );
     }
 }
+
+/// A one-colour raster over `x0..x1` × `-0.7..0.7` at depth `z`.
+fn raster_at(x0: f32, x1: f32, z: f32, rgba: [u8; 4], draw_depth: f32) -> ImageModel {
+    let corners = [[x0, -0.7, z], [x1, -0.7, z], [x1, 0.7, z], [x0, 0.7, z]];
+    let vertex = |i: usize, uv: [f32; 2]| crate::scene::model::image_model::ImageQuadVertex {
+        pos: corners[i],
+        uv,
+        pos_low: [0.0; 3],
+    };
+    ImageModel {
+        render_instance: None,
+        entity: None,
+        file_path: String::new(),
+        pixels: std::sync::Arc::new(rgba.to_vec()),
+        width: 1,
+        height: 1,
+        opacity: 1.0,
+        corners,
+        corners_low: [[0.0; 3]; 4],
+        draw_depth,
+        draw_order: Default::default(),
+        verts: vec![
+            vertex(0, [0.0, 1.0]),
+            vertex(1, [1.0, 1.0]),
+            vertex(2, [1.0, 0.0]),
+            vertex(0, [0.0, 1.0]),
+            vertex(2, [1.0, 0.0]),
+            vertex(3, [0.0, 0.0]),
+        ],
+        pixelated: true,
+        use_alpha: false,
+    }
+}
+
+/// The 3-D styles draw rasters as an underlay: a line behind a raster still
+/// shows, overlapping rasters keep their DRAWORDER whatever order they reach
+/// the GPU in, a faded raster blends over the one below, and a raster past
+/// the far plane stays clipped. 2D Wireframe keeps the raster in the scene,
+/// where the nearer raster hides the line.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn rasters_are_the_underlay_of_the_3d_styles() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    for packed in [false, true] {
+        let mut limits = adapter.limits();
+        if packed {
+            limits.max_storage_buffers_per_shader_stage = 0;
+        }
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+        let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+        uniforms.view_rot = glam::Mat4::IDENTITY;
+        uniforms.eye_high = [0.; 3];
+        uniforms.eye_low = [0.; 3];
+        // A wide red photo with a half-faded blue raster ranked above it,
+        // both nearer than the green line at depth 0.5. The blue one reaches
+        // the GPU first, so only DRAWORDER can put it on top. A white raster
+        // ranked highest lies past the far plane.
+        // Each carries its DRAWORDER path as the gather fills it.
+        let ranked = |mut image: ImageModel, key: u64| {
+            image.draw_order = std::sync::Arc::from([(key, key)]);
+            image
+        };
+        let mut faded = ranked(raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6), 20);
+        faded.opacity = 0.5;
+        pipeline.upload_images(
+            &device,
+            &queue,
+            &[
+                faded,
+                ranked(raster_at(-0.7, 0.7, 0.3, [255, 0, 0, 255], 0.2), 10),
+                ranked(raster_at(-0.6, -0.2, 1.5, [255, 255, 255, 255], 0.9), 30),
+            ],
+        );
+        let mut line = WireModel::solid("1".to_string(), Vec::new(), [0.0, 1.0, 0.0, 1.0], false);
+        line.points = vec![[0.0, -0.65, 0.5], [0.0, 0.65, 0.5]];
+        let lines = [line];
+        let depths = rustc_hash::FxHashMap::default();
+        for underlay in [false, true] {
+            pipeline.raster_underlay = underlay;
+            let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &lines, &depths);
+            let at_line = color_at(&bytes, 0.0);
+            assert_eq!(
+                at_line[1] > 0,
+                underlay,
+                "line over the photo {at_line:?}, underlay={underlay}, packed={packed}"
+            );
+            if underlay {
+                let [red, green, blue] = color_at(&bytes, 0.4);
+                assert!(
+                    red > 0 && green == 0 && blue > 0 && blue.abs_diff(red) < 5 * 8,
+                    "the faded raster blends over the photo {:?}, packed={packed}",
+                    [red, green, blue]
+                );
+            }
+            assert_eq!(
+                color_at(&bytes, -0.4),
+                [5 * 255, 0, 0],
+                "the raster past the far plane stays clipped, underlay={underlay}, packed={packed}"
+            );
+        }
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}
+
+/// Only 2D Wireframe keeps rasters in the scene; every other style draws
+/// them as an underlay.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rasters_are_an_underlay_in_every_style_but_2d_wireframe() {
+    use document::entities::ViewportRenderMode as Mode;
+    let scene = crate::scene::Scene::new();
+    for (mode, underlay) in [
+        (Mode::Wireframe2D, false),
+        (Mode::Wireframe3D, true),
+        (Mode::HiddenLine, true),
+        (Mode::FlatShaded, true),
+        (Mode::GouraudShaded, true),
+        (Mode::FlatShadedWithEdges, true),
+        (Mode::GouraudShadedWithEdges, true),
+    ] {
+        let primitive = scene.build_offscreen_primitive(
+            Rectangle::with_size(Size::new(64.0, 48.0)),
+            mode,
+            None,
+            false,
+        );
+        assert!(!primitive.viewports.is_empty());
+        for viewport in &primitive.viewports {
+            assert_eq!(viewport.raster_underlay, underlay, "{mode:?}");
+        }
+    }
+}
+
+/// A one-pixel PNG the raster `name` reads.
+fn register_png(name: &str) {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    crate::scene::model::image_model::register_source(name, std::sync::Arc::new(png));
+}
+
+/// One entity of a test drawing for [`gathered_rasters`].
+enum Item {
+    Lines(usize),
+    Raster(&'static str),
+    Insert(&'static str),
+}
+
+/// The rasters of a drawing built from `blocks` (each defined before the
+/// blocks that insert it) and `model`, as OCS gathers them for the view, in
+/// the order of `rasters`. `sort` swaps the SORTENTSTABLE keys of two
+/// rasters of one block, as a DRAWORDER of one past the other does.
+fn gathered_rasters(
+    blocks: &[(&'static str, &[Item])],
+    model: &[Item],
+    sort: Option<(&'static str, [&'static str; 2])>,
+    rasters: &[&'static str],
+) -> Vec<ImageModel> {
+    use document::entities::{Insert, Line, RasterImage};
+    use document::objects::{ObjectType, SortEntitiesTable};
+    use document::tables::BlockRecord;
+    use document::types::Vector3;
+    use document::{Document, EntityType, Handle};
+
+    fn add(
+        document: &mut Document,
+        owner: Option<Handle>,
+        items: &[Item],
+        placed: &mut Vec<(&'static str, Handle)>,
+    ) {
+        let origin = Vector3::new(0.0, 0.0, 0.0);
+        for item in items {
+            let entities: Vec<EntityType> = match item {
+                Item::Lines(count) => (0..*count)
+                    .map(|row| {
+                        let y = row as f64;
+                        EntityType::Line(Line::from_points(
+                            Vector3::new(0.0, y, 0.0),
+                            Vector3::new(10.0, y, 0.0),
+                        ))
+                    })
+                    .collect(),
+                Item::Raster(name) => vec![EntityType::RasterImage(RasterImage::with_size(
+                    *name, origin, 1.0, 1.0, 10.0, 10.0,
+                ))],
+                Item::Insert(name) => vec![EntityType::Insert(Insert::new(*name, origin))],
+            };
+            for mut entity in entities {
+                if let Some(owner) = owner {
+                    entity.common_mut().owner_handle = owner;
+                }
+                let handle = document.add_entity(entity).unwrap();
+                if let Item::Raster(name) = item {
+                    placed.push((*name, handle));
+                }
+            }
+        }
+    }
+
+    for name in rasters {
+        register_png(name);
+    }
+    let mut document = Document::new();
+    let mut placed = Vec::new();
+    let mut block_handles = Vec::new();
+    for (name, items) in blocks {
+        let mut record = BlockRecord::new(*name);
+        record.handle = document.allocate_handle();
+        let handle = record.handle;
+        document.block_records.add(record).unwrap();
+        block_handles.push((*name, handle));
+        add(&mut document, Some(handle), items, &mut placed);
+    }
+    add(&mut document, None, model, &mut placed);
+    if let Some((block, [a, b])) = sort {
+        let block = block_handles
+            .iter()
+            .find(|(name, _)| *name == block)
+            .unwrap()
+            .1;
+        let handle_of = |name| placed.iter().find(|(raster, _)| *raster == name).unwrap().1;
+        let (a, b) = (handle_of(a), handle_of(b));
+        let mut table = SortEntitiesTable::for_block(block);
+        table.handle = document.allocate_handle();
+        table.add_entry(a, b);
+        table.add_entry(b, a);
+        document
+            .objects
+            .insert(table.handle, ObjectType::SortEntitiesTable(table));
+    }
+    let mut scene = crate::scene::Scene::new();
+    scene.document = document;
+    scene.populate_images_from_document();
+    let images = scene.images_arc();
+    rasters
+        .iter()
+        .map(|name| {
+            images
+                .iter()
+                .find(|image| image.file_path.ends_with(name))
+                .unwrap_or_else(|| panic!("{name} is gathered"))
+                .clone()
+        })
+        .collect()
+}
+
+/// OUTER draws SUB before its own raster, so the raster inside SUB lies under
+/// it. Folding SUB's share into its rank carries the inner raster's draw-order
+/// bias past the outer raster; the underlay orders by the insert path.
+#[test]
+fn a_raster_in_a_nested_block_stays_under_its_inserts_later_sibling() {
+    let rasters = gathered_rasters(
+        &[
+            ("SUB", &[Item::Raster("nested-sub.png")]),
+            (
+                "OUTER",
+                &[
+                    Item::Insert("SUB"),
+                    Item::Raster("nested-outer.png"),
+                    Item::Lines(2),
+                ],
+            ),
+        ],
+        &[Item::Insert("OUTER")],
+        None,
+        &["nested-sub.png", "nested-outer.png"],
+    );
+    let (nested, outer) = (&rasters[0], &rasters[1]);
+    assert!(
+        nested.draw_depth > outer.draw_depth,
+        "the folded bias no longer crosses ({} vs {}): the case tests nothing",
+        nested.draw_depth,
+        outer.draw_depth
+    );
+    assert_eq!((nested.draw_order.len(), outer.draw_order.len()), (3, 2));
+    assert!(nested.draw_order < outer.draw_order);
+}
+
+/// Neighbouring rasters of a large block in a large drawing, the second sent
+/// under the first: their folded draw-order bias rounds to one value, and
+/// the upload order would put the second on top.
+#[test]
+fn neighbouring_rasters_of_a_large_block_keep_their_draw_order() {
+    let rasters = gathered_rasters(
+        &[(
+            "LARGE",
+            &[
+                Item::Lines(1_000),
+                Item::Raster("large-first.png"),
+                Item::Raster("large-second.png"),
+                Item::Lines(998),
+            ],
+        )],
+        &[Item::Lines(12_000), Item::Insert("LARGE")],
+        Some(("LARGE", ["large-first.png", "large-second.png"])),
+        &["large-first.png", "large-second.png"],
+    );
+    let (first, second) = (&rasters[0], &rasters[1]);
+    assert_eq!(
+        first.draw_depth.to_bits(),
+        second.draw_depth.to_bits(),
+        "the folded bias no longer ties: the case tests nothing"
+    );
+    assert!(second.draw_order < first.draw_order);
+}
+
+/// A raster DRAWORDER put on top keeps its place over a raster added later,
+/// after a run of additions drawn frame by frame. Each addition lands just
+/// under the top raster and halves the label gap to it, until the two
+/// rasters' draw-order biases are one f32; the upload order would then put
+/// the newer raster on top.
+#[test]
+fn a_raster_added_after_many_others_stays_under_the_raster_sent_to_front() {
+    use document::entities::{Line, RasterImage};
+    use document::objects::{ObjectType, SortEntitiesTable};
+    use document::types::Vector3;
+    use document::{Document, EntityType, Handle};
+
+    for name in ["front.png", "added.png"] {
+        register_png(name);
+    }
+    let raster = |name: &str| {
+        EntityType::RasterImage(RasterImage::with_size(
+            name,
+            Vector3::new(0.0, 0.0, 0.0),
+            1.0,
+            1.0,
+            10.0,
+            10.0,
+        ))
+    };
+    let line = |y: f64| {
+        EntityType::Line(Line::from_points(
+            Vector3::new(0.0, y, 0.0),
+            Vector3::new(10.0, y, 0.0),
+        ))
+    };
+    let mut document = Document::new();
+    document.add_entity(line(0.0)).unwrap();
+    let front = document.add_entity(raster("front.png")).unwrap();
+    // DRAWORDER Front: a sort key far above any handle the drawing will give.
+    let model_space = document.header.model_space_block_handle;
+    let mut table = SortEntitiesTable::for_block(model_space);
+    table.handle = document.allocate_handle();
+    let _ = table.add_entry(front, Handle::new(1 << 40));
+    document
+        .objects
+        .insert(table.handle, ObjectType::SortEntitiesTable(table));
+    let mut scene = crate::scene::Scene::new();
+    scene.document = document;
+    scene.populate_images_from_document();
+    scene.draw_depth_map();
+    for row in 1..=22 {
+        scene.add_entity(line(row as f64));
+        scene.draw_depth_map();
+    }
+    scene.add_entity(raster("added.png"));
+    let images = scene.images_arc();
+    let find = |name: &str| {
+        images
+            .iter()
+            .find(|image| image.file_path.ends_with(name))
+            .unwrap_or_else(|| panic!("{name} is gathered"))
+    };
+    let (front, added) = (find("front.png"), find("added.png"));
+    assert_eq!(
+        front.draw_depth.to_bits(),
+        added.draw_depth.to_bits(),
+        "the draw-order biases no longer tie: the case tests nothing"
+    );
+    assert!(added.draw_order < front.draw_order);
+    let orders = |image: &ImageModel| {
+        [image_gpu::UnderlayOrder {
+            path: image.draw_order.clone(),
+            draw_depth: image.draw_depth,
+        }]
+    };
+    // Uploaded in entity order, the added raster last: it still draws first.
+    let (front_order, added_order) = (orders(front), orders(added));
+    assert_eq!(
+        image_gpu::underlay_draws_for([&front_order[..], &added_order[..]].into_iter()),
+        vec![(1, 0..1), (0, 0..1)]
+    );
+}
