@@ -214,6 +214,9 @@ pub struct Pipeline {
     /// them show through the blend instead of failing the depth test.
     hatch_translucent_gpu: hatch_gpu::HatchGpu,
     image_pipeline: wgpu::RenderPipeline,
+    /// Rasters as the underlay of the 3-D visual styles: ordered by DRAWORDER
+    /// alone, see `raster_underlay`.
+    image_underlay_pipeline: wgpu::RenderPipeline,
     point_cloud_pipeline: wgpu::RenderPipeline,
     /// SDF text-quad pipeline (Phase 2b): draws per-glyph quads sampling the
     /// shared glyph atlas. Fed only when `OCS_TEXT_SDF` is set (else no verts).
@@ -535,6 +538,12 @@ pub struct Pipeline {
     /// Skip the canvas entirely — no clear colour, no background pass — so
     /// whatever was drawn underneath this viewport shows through it.
     pub skip_background: bool,
+    /// The 3-D visual styles: rasters draw first, right after the background,
+    /// in DRAWORDER, and everything else draws over them whatever its depth.
+    /// A photo under a terrain model then neither hides the model nor has to
+    /// move off its own plane. 2D Wireframe keeps rasters in the scene, where
+    /// DRAWORDER also ranks them against lines and fills.
+    pub raster_underlay: bool,
     /// HiddenLine with occluded edges on (VSOCCLUDEDEDGES, or the visual
     /// style's obscured edge flag): solid edges behind faces draw dashed.
     pub occluded_edges: bool,
@@ -2920,6 +2929,34 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    /// The raster images, in the order `ImageGpu::from_models` built them.
+    fn draw_images<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        pipeline: &'pass wgpu::RenderPipeline,
+        stencil_ref: u32,
+    ) {
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        pass.set_stencil_reference(stencil_ref);
+        for img in self.gpu_images.iter() {
+            pass.set_bind_group(1, &img.bind_group, &[]);
+            pass.set_vertex_buffer(0, img.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(1, img.instance_buffer.slice(..));
+            pass.draw(0..img.vertex_count, 0..img.instance_count);
+        }
+    }
+
+    /// The capability-selected façade dispatches storage or texture draws
+    /// before wires so outlines remain on top in either backend. Skipped while
+    /// navigating because per-pixel hatch work dominates hatch-heavy drawings.
+    fn draw_hatches<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>, stencil_ref: u32) {
+        if !self.skip_hatch_frame {
+            self.hatch_gpu
+                .draw(pass, &self.uniform_bind_group, stencil_ref);
+        }
+    }
+
     /// Render geometry at its fractional pixel rectangle and blit the resolve
     /// to `surface_dest` on the swap-chain. The UV crop is read from the
     /// blit uniform buffer (written by `upload_blit_uv` during `prepare`)
@@ -3021,6 +3058,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // is what makes a pure cursor move cost one fullscreen blit instead of
         // re-rasterizing the whole drawing every frame.
         if !self.skip_geometry {
+            let underlay = self.raster_underlay && !self.gpu_images.is_empty();
             // ── Pass 1: hatch fills ────────────────────────────────────────────
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3070,18 +3108,50 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_stencil_reference(stencil_ref);
                     pass.draw(0..3, 0..1);
                 }
-                // The capability-selected façade dispatches storage or texture
-                // draws before wires so outlines remain on top in either backend.
-                // Skipped while navigating because per-pixel hatch work dominates
-                // hatch-heavy drawings.
-                if !self.skip_hatch_frame {
-                    self.hatch_gpu
-                        .draw(&mut pass, &self.uniform_bind_group, stencil_ref);
+                if underlay {
+                    self.draw_images(&mut pass, &self.image_underlay_pipeline, stencil_ref);
+                } else {
+                    self.draw_hatches(&mut pass, stencil_ref);
                 }
             }
 
+            // ── Pass 1b: hatch fills over the raster underlay ─────────────────
+            // The underlay's depth only ranked the rasters among themselves;
+            // clearing it lets the whole scene draw over them.
+            if underlay {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("hatch.over_underlay_pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: msaa,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        // Keep the viewport clip stamped in pass 1.
+                        stencil_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+                self.draw_hatches(&mut pass, stencil_ref);
+            }
+
             // ── Pass 2: raster images ─────────────────────────────────────────
-            if !self.gpu_images.is_empty() {
+            if !self.gpu_images.is_empty() && !underlay {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("image.render_pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3109,15 +3179,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     multiview_mask: None,
                 });
                 pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                pass.set_pipeline(&self.image_pipeline);
-                pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-                pass.set_stencil_reference(stencil_ref);
-                for img in self.gpu_images.iter() {
-                    pass.set_bind_group(1, &img.bind_group, &[]);
-                    pass.set_vertex_buffer(0, img.vertex_buffer.slice(..));
-                    pass.set_vertex_buffer(1, img.instance_buffer.slice(..));
-                    pass.draw(0..img.vertex_count, 0..img.instance_count);
-                }
+                self.draw_images(&mut pass, &self.image_pipeline, stencil_ref);
             }
 
             // ── Pass 3: point clouds ──────────────────────────────────────────

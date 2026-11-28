@@ -390,46 +390,6 @@ fn all_draw_order_shaders_validate() {
     }
 }
 
-/// The shaders read the shared frame uniforms at the offsets the CPU writes
-/// them: the raster shader finds its draw order, and the shaders that read
-/// the lights still find them behind it.
-#[test]
-fn shaders_read_the_image_draw_order_where_the_cpu_writes_it() {
-    let offset = |name: &str, source: &str, member: &str| {
-        let module = naga::front::wgsl::parse_str(source).expect("shader parses");
-        module
-            .types
-            .iter()
-            .find_map(|(_, ty)| match &ty.inner {
-                naga::TypeInner::Struct { members, .. }
-                    if ty.name.as_deref() == Some("Uniforms") =>
-                {
-                    members
-                        .iter()
-                        .find(|m| m.name.as_deref() == Some(member))
-                        .map(|m| m.offset as usize)
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{name}.wgsl: Uniforms has no {member}"))
-    };
-    assert_eq!(
-        offset("image", draw_order_shader!("image.wgsl"), "image_draw_order"),
-        std::mem::offset_of!(Uniforms, image_draw_order),
-    );
-    for (name, source) in [
-        ("background", include_str!("../../shaders/background.wgsl")),
-        ("mesh", include_str!("../../shaders/mesh.wgsl")),
-        ("shadow", include_str!("../../shaders/shadow.wgsl")),
-    ] {
-        assert_eq!(
-            offset(name, source, "light_position_type"),
-            std::mem::offset_of!(Uniforms, light_position_type),
-            "{name}.wgsl reads the lights elsewhere"
-        );
-    }
-}
-
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn draw_order_preserves_clip_boundaries_sorting_and_mesh_occlusion() {
@@ -795,5 +755,134 @@ fn hatch_fills_are_drawn_at_their_plane_height() {
             block_on(validation.pop()).is_none(),
             "GPU validation failed"
         );
+    }
+}
+
+/// A one-colour raster over `x0..x1` × `-0.7..0.7` at depth `z`.
+fn raster_at(x0: f32, x1: f32, z: f32, rgba: [u8; 4], draw_depth: f32) -> ImageModel {
+    let corners = [[x0, -0.7, z], [x1, -0.7, z], [x1, 0.7, z], [x0, 0.7, z]];
+    let vertex = |i: usize, uv: [f32; 2]| crate::scene::model::image_model::ImageQuadVertex {
+        pos: corners[i],
+        uv,
+        pos_low: [0.0; 3],
+    };
+    ImageModel {
+        render_instance: None,
+        entity: None,
+        file_path: String::new(),
+        pixels: std::sync::Arc::new(rgba.to_vec()),
+        width: 1,
+        height: 1,
+        opacity: 1.0,
+        corners,
+        corners_low: [[0.0; 3]; 4],
+        draw_depth,
+        verts: vec![
+            vertex(0, [0.0, 1.0]),
+            vertex(1, [1.0, 1.0]),
+            vertex(2, [1.0, 0.0]),
+            vertex(0, [0.0, 1.0]),
+            vertex(2, [1.0, 0.0]),
+            vertex(3, [0.0, 0.0]),
+        ],
+        pixelated: true,
+        use_alpha: false,
+    }
+}
+
+/// The 3-D styles draw rasters as an underlay: a line behind a raster still
+/// shows, and overlapping rasters keep their DRAWORDER whatever order they
+/// reach the GPU in. 2D Wireframe keeps the raster in the scene, where the
+/// nearer raster hides the line.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn rasters_are_the_underlay_of_the_3d_styles() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    for packed in [false, true] {
+        let mut limits = adapter.limits();
+        if packed {
+            limits.max_storage_buffers_per_shader_stage = 0;
+        }
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_limits: limits,
+            ..Default::default()
+        }))
+        .expect("GPU device");
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+        let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+        uniforms.view_rot = glam::Mat4::IDENTITY;
+        uniforms.eye_high = [0.; 3];
+        uniforms.eye_low = [0.; 3];
+        // A wide red photo with a blue raster ranked above it, both nearer
+        // than the green line at depth 0.5. The blue one reaches the GPU
+        // first, so only DRAWORDER can put it on top.
+        pipeline.upload_images(
+            &device,
+            &queue,
+            &[
+                raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6),
+                raster_at(-0.7, 0.7, 0.3, [255, 0, 0, 255], 0.2),
+            ],
+        );
+        let mut line = WireModel::solid("1".to_string(), Vec::new(), [0.0, 1.0, 0.0, 1.0], false);
+        line.points = vec![[0.0, -0.65, 0.5], [0.0, 0.65, 0.5]];
+        let lines = [line];
+        let depths = rustc_hash::FxHashMap::default();
+        for underlay in [false, true] {
+            pipeline.raster_underlay = underlay;
+            let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &lines, &depths);
+            let at_line = color_at(&bytes, 0.0);
+            assert_eq!(
+                at_line[1] > 0,
+                underlay,
+                "line over the photo {at_line:?}, underlay={underlay}, packed={packed}"
+            );
+            assert_eq!(
+                color_at(&bytes, 0.4),
+                [0, 0, 5 * 255],
+                "the raster ranked higher stays on top, underlay={underlay}, packed={packed}"
+            );
+            assert_eq!(
+                color_at(&bytes, -0.4),
+                [5 * 255, 0, 0],
+                "underlay={underlay}, packed={packed}"
+            );
+        }
+        assert!(
+            block_on(validation.pop()).is_none(),
+            "GPU validation failed"
+        );
+    }
+}
+
+/// Only 2D Wireframe keeps rasters in the scene; every other style draws
+/// them as an underlay.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rasters_are_an_underlay_in_every_style_but_2d_wireframe() {
+    use document::entities::ViewportRenderMode as Mode;
+    let scene = crate::scene::Scene::new();
+    for (mode, underlay) in [
+        (Mode::Wireframe2D, false),
+        (Mode::Wireframe3D, true),
+        (Mode::HiddenLine, true),
+        (Mode::FlatShaded, true),
+        (Mode::GouraudShaded, true),
+        (Mode::FlatShadedWithEdges, true),
+        (Mode::GouraudShadedWithEdges, true),
+    ] {
+        let primitive = scene.build_offscreen_primitive(
+            Rectangle::with_size(Size::new(64.0, 48.0)),
+            mode,
+            None,
+            false,
+        );
+        assert!(!primitive.viewports.is_empty());
+        for viewport in &primitive.viewports {
+            assert_eq!(viewport.raster_underlay, underlay, "{mode:?}");
+        }
     }
 }

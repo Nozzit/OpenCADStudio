@@ -1684,48 +1684,55 @@ impl Pipeline {
             ))),
         });
 
-        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("image.pipeline"),
-            layout: Some(&image_layout),
-            vertex: wgpu::VertexState {
-                module: &image_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[
-                    image_gpu::ImageVertex::layout(),
-                    image_gpu::ImageInstance::layout(),
-                ],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth24PlusStencil8,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: content_stencil.clone(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: msaa_samples(),
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &image_shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        // `vs_main` places a raster at its depth with the draw-order bias, the
+        // 2D Wireframe way; `vs_underlay` orders rasters by DRAWORDER alone for
+        // the underlay the 3-D styles draw first (see `Pipeline::render`).
+        let image_pipeline_for = |label: &'static str, vertex_entry: &'static str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&image_layout),
+                vertex: wgpu::VertexState {
+                    module: &image_shader,
+                    entry_point: Some(vertex_entry),
+                    buffers: &[
+                        image_gpu::ImageVertex::layout(),
+                        image_gpu::ImageInstance::layout(),
+                    ],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24PlusStencil8,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: content_stencil.clone(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: msaa_samples(),
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &image_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let image_pipeline = image_pipeline_for("image.pipeline", "vs_main");
+        let image_underlay_pipeline = image_pipeline_for("image.underlay_pipeline", "vs_underlay");
 
         // ── Point cloud sprites ────────────────────────────────────────────
         let point_cloud_bgl1 = point_cloud_gpu::params_layout(device);
@@ -1974,6 +1981,7 @@ impl Pipeline {
             hatch_gpu,
             hatch_translucent_gpu,
             image_pipeline,
+            image_underlay_pipeline,
             point_cloud_pipeline,
             text_pipeline,
             block_text_pipeline,
@@ -2123,6 +2131,7 @@ impl Pipeline {
             skip_geometry: false,
             skip_hatch_frame: false,
             skip_background: false,
+            raster_underlay: false,
             occluded_edges: false,
             slot_id: u64::MAX,
             slot_owner: std::sync::Weak::new(),

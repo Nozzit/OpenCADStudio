@@ -16,7 +16,6 @@ struct Uniforms {
     _pad_eh:            f32,
     eye_low:            vec3<f32>,
     _pad_el:            f32,
-    image_draw_order:   f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -51,18 +50,34 @@ struct VertOut {
 
 @vertex
 fn vs_main(in: VertIn) -> VertOut {
+    return place_image(in);
+}
+
+fn place_image(in: VertIn) -> VertOut {
     var out: VertOut;
     let rel = (in.pos - u.eye_high + in.translation)
         + (in.pos_low + in.translation_low - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
-    // The 3-D styles leave a raster at its true depth (see
-    // `Uniforms::image_draw_order`).
-    out.clip_pos = apply_draw_order_scaled(
-        out.clip_pos,
-        img_params.draw_depth + in.draw_depth,
-        u.image_draw_order,
-    );
+    out.clip_pos = apply_draw_order(out.clip_pos, img_params.draw_depth + in.draw_depth);
     out.uv = in.uv;
+    return out;
+}
+
+// The 3-D visual styles draw rasters as an underlay, before the rest of the
+// scene, which then draws over them whatever its depth. The depth written
+// here only orders the rasters among themselves: DRAWORDER alone, the plane
+// a raster lies in plays no part. The pass that follows clears it again.
+@vertex
+fn vs_underlay(in: VertIn) -> VertOut {
+    var out = place_image(in);
+    let order = img_params.draw_depth + in.draw_depth;
+    // A hidden instance keeps the position `apply_draw_order` sent it to.
+    if order > 1.0e30 {
+        return out;
+    }
+    // Signed draw order lies in (-2, 2): a higher order lands nearer.
+    let depth = clamp(0.5 - 0.25 * order, 0.0, 1.0);
+    out.clip_pos = vec4<f32>(out.clip_pos.xy, depth * out.clip_pos.w, out.clip_pos.w);
     return out;
 }
 

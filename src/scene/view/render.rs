@@ -245,6 +245,9 @@ pub struct ViewportData {
     /// viewport on a paper layout sits ON the sheet: anything it painted first
     /// would cover the page it is supposed to be a window in.
     pub(in crate::scene) skip_background: bool,
+    /// Every style but 2D Wireframe draws rasters as an underlay, see
+    /// `Pipeline::raster_underlay`.
+    pub(in crate::scene) raster_underlay: bool,
     pub(in crate::scene) geometry_epoch: u64,
     /// Camera generation captured when this Primitive was assembled. Paired
     /// with `geometry_epoch` so the per-frame scissor / LOD recompute runs.
@@ -703,6 +706,7 @@ impl Primitive {
             // Interaction LOD: skip the hatch draw this frame while navigating.
             inner.skip_hatch_frame = vp.skip_hatch;
             inner.skip_background = vp.skip_background;
+            inner.raster_underlay = vp.raster_underlay;
             inner.occluded_edges = vp.occluded_edges;
             if skip {
                 if !hover_changes_base
@@ -1941,6 +1945,7 @@ fn render_signature(
     // frame (skip_hatch flips false) re-renders with hatches and re-caches.
     vp.skip_hatch.hash(&mut h);
     vp.skip_background.hash(&mut h);
+    vp.raster_underlay.hash(&mut h);
     placement.size.width.hash(&mut h);
     placement.size.height.hash(&mut h);
     for value in [
@@ -5947,8 +5952,6 @@ impl Scene {
         uniforms.view_rot = crop_view_proj(uniforms.view_rot, uo, vo, us, vs);
         uniforms.viewport_size = [visible_w, visible_h];
         uniforms.flat_shade = if flags.flat_shade { 1.0 } else { 0.0 };
-        uniforms.image_draw_order =
-            crate::scene::pipeline::uniforms::image_draw_order(inst.render_mode);
         uniforms.transparency_enable = if self.transparency_display { 1.0 } else { 0.0 };
         uniforms.highlight_widen = self.selection_widen;
         uniforms.edge_rgb = crate::scene::pipeline::uniforms::edge_rgb_bits(self.edge_color);
@@ -6280,6 +6283,9 @@ impl Scene {
                 || (!inst.paper_sheet
                     && self.current_layout != "Model"
                     && display.background.params[0] < 0.5),
+            // AutoCAD keeps DRAWORDER between rasters and other objects in
+            // 2D Wireframe only; the 3-D styles show depth instead.
+            raster_underlay: !wireframe_2d,
             geometry_epoch: self.geometry_epoch,
             camera_generation: self.camera_generation,
             wire_content_id,
