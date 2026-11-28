@@ -281,22 +281,21 @@ impl InstanceContext {
             .unwrap_or_else(|| render_style_for_viewport(document, entity, self.viewport))
     }
 
-    /// Exact DRAWORDER of `handle` in this occurrence: the rank of each INSERT
-    /// on the path, outermost first, then the entity's own rank in its block.
-    /// Compared element by element it orders occurrences as the sort tables
-    /// do. The folded [`Self::draw_depth`] is a clip-z bias: in nested or
-    /// large blocks two ranks can round to one value, or a child's share can
-    /// carry it past a sibling of its INSERT.
+    /// Exact DRAWORDER of `entity` in this occurrence: the sort key of each
+    /// INSERT on the path, outermost first, then the entity's own, each as
+    /// `key` gives it within its block. Compared level by level it orders
+    /// occurrences as the sort tables do. The folded [`Self::draw_depth`] is
+    /// a clip-z bias: in nested or large blocks two ranks can round to one
+    /// value, or a child's share can carry it past a sibling of its INSERT.
     pub fn draw_order_path(
         &self,
-        handle: Handle,
-        depths: &FxHashMap<u64, [f32; 2]>,
-    ) -> std::sync::Arc<[f32]> {
-        let rank = |handle: Handle| depths.get(&handle.value()).map_or(0.0, |depth| depth[0]);
+        entity: &document::entities::EntityCommon,
+        key: impl Fn(&document::entities::EntityCommon) -> (u64, u64),
+    ) -> crate::scene::model::image_model::DrawOrderPath {
         self.insert_path
             .iter()
-            .map(|insert| rank(insert.common.handle))
-            .chain(std::iter::once(rank(handle)))
+            .map(|insert| key(&insert.common))
+            .chain(std::iter::once(key(entity)))
             .collect()
     }
 

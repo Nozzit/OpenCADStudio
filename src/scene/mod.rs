@@ -6103,6 +6103,46 @@ impl Scene {
         self.draw_depth_generation.get()
     }
 
+    /// Per-block SortEntitiesTable overrides: block -> (entity_val -> sort_val).
+    fn sort_entity_overrides(&self) -> HashMap<Handle, HashMap<u64, u64>> {
+        use document::objects::ObjectType;
+        let mut overrides: HashMap<Handle, HashMap<u64, u64>> = HashMap::default();
+        for obj in self.document.objects.values() {
+            if let ObjectType::SortEntitiesTable(t) = obj {
+                if !t.is_empty() {
+                    overrides.insert(
+                        t.block_owner_handle,
+                        t.entries()
+                            .map(|e| (e.entity_handle.value(), e.sort_handle.value()))
+                            .collect(),
+                    );
+                }
+            }
+        }
+        overrides
+    }
+
+    /// `(sort key, handle)` of an entity in its own block, the order
+    /// [`Self::draw_depth_map`] gives a block.
+    fn draw_order_key(
+        overrides: &HashMap<Handle, HashMap<u64, u64>>,
+        model_space: Handle,
+        common: &document::entities::EntityCommon,
+    ) -> (u64, u64) {
+        let block = if common.owner_handle.is_null() {
+            model_space
+        } else {
+            common.owner_handle
+        };
+        let handle = common.handle.value();
+        let key = overrides
+            .get(&block)
+            .and_then(|order| order.get(&handle))
+            .copied()
+            .unwrap_or(handle);
+        (key, handle)
+    }
+
     #[doc(hidden)]
     pub fn draw_depth_map(&self) -> Arc<HashMap<u64, [f32; 2]>> {
         {
@@ -6234,21 +6274,7 @@ impl Scene {
         self.draw_depth_generation
             .set(self.draw_depth_generation.get().wrapping_add(1));
 
-        use document::objects::ObjectType;
-        // Per-block SortEntitiesTable overrides: block -> (entity_val -> sort_val).
-        let mut overrides: HashMap<Handle, HashMap<u64, u64>> = HashMap::default();
-        for obj in self.document.objects.values() {
-            if let ObjectType::SortEntitiesTable(t) = obj {
-                if !t.is_empty() {
-                    overrides.insert(
-                        t.block_owner_handle,
-                        t.entries()
-                            .map(|e| (e.entity_handle.value(), e.sort_handle.value()))
-                            .collect(),
-                    );
-                }
-            }
-        }
+        let overrides = self.sort_entity_overrides();
         let ms = self.model_space_block_handle();
         // Group entities by owning block, carrying each entity's effective key.
         let mut by_block: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
@@ -6273,12 +6299,7 @@ impl Scene {
             } else {
                 c.owner_handle
             };
-            let hv = c.handle.value();
-            let eff = overrides
-                .get(&block)
-                .and_then(|m| m.get(&hv))
-                .copied()
-                .unwrap_or(hv);
+            let (eff, hv) = Self::draw_order_key(&overrides, ms, c);
             by_block.entry(block).or_default().push((hv, eff));
         }
         let total_entries: usize = by_block.values().map(Vec::len).sum();
@@ -7028,6 +7049,8 @@ impl Scene {
             return Vec::new();
         }
         let depth_map = self.draw_depth_map();
+        let sort_overrides = self.sort_entity_overrides();
+        let model_space = self.model_space_block_handle();
         let visibility_reveal = if plotting {
             HashSet::default()
         } else {
@@ -7172,7 +7195,9 @@ impl Scene {
                     placed.opacity *= 0.3;
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
-                placed.draw_order = context.draw_order_path(handle, depth_map.as_ref());
+                placed.draw_order = context.draw_order_path(entity.common(), |common| {
+                    Self::draw_order_key(&sort_overrides, model_space, common)
+                });
                 models.push(collect(placed, context));
             },
         );

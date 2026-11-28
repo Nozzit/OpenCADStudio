@@ -3739,7 +3739,6 @@ impl Scene {
             return ImageModel::from_ole2frame(ole).map(|model| ImageModel {
                 render_instance: shown.render_instance.clone(),
                 draw_depth: shown.draw_depth,
-                draw_order: shown.draw_order.clone(),
                 ..model
             });
         }

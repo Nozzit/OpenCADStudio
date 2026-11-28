@@ -905,18 +905,26 @@ enum Item {
 
 /// The rasters of a drawing built from `blocks` (each defined before the
 /// blocks that insert it) and `model`, as OCS gathers them for the view, in
-/// the order of `rasters`.
+/// the order of `rasters`. `sort` swaps the SORTENTSTABLE keys of two
+/// rasters of one block, as a DRAWORDER of one past the other does.
 fn gathered_rasters(
-    blocks: &[(&str, &[Item])],
+    blocks: &[(&'static str, &[Item])],
     model: &[Item],
-    rasters: &[&str],
+    sort: Option<(&'static str, [&'static str; 2])>,
+    rasters: &[&'static str],
 ) -> Vec<ImageModel> {
     use document::entities::{Insert, Line, RasterImage};
+    use document::objects::{ObjectType, SortEntitiesTable};
     use document::tables::BlockRecord;
     use document::types::Vector3;
     use document::{Document, EntityType, Handle};
 
-    fn add(document: &mut Document, owner: Option<Handle>, items: &[Item]) {
+    fn add(
+        document: &mut Document,
+        owner: Option<Handle>,
+        items: &[Item],
+        placed: &mut Vec<(&'static str, Handle)>,
+    ) {
         let origin = Vector3::new(0.0, 0.0, 0.0);
         for item in items {
             let entities: Vec<EntityType> = match item {
@@ -930,15 +938,18 @@ fn gathered_rasters(
                     })
                     .collect(),
                 Item::Raster(name) => vec![EntityType::RasterImage(RasterImage::with_size(
-                    name, origin, 1.0, 1.0, 10.0, 10.0,
+                    *name, origin, 1.0, 1.0, 10.0, 10.0,
                 ))],
-                Item::Insert(name) => vec![EntityType::Insert(Insert::new(name, origin))],
+                Item::Insert(name) => vec![EntityType::Insert(Insert::new(*name, origin))],
             };
             for mut entity in entities {
                 if let Some(owner) = owner {
                     entity.common_mut().owner_handle = owner;
                 }
-                document.add_entity(entity).unwrap();
+                let handle = document.add_entity(entity).unwrap();
+                if let Item::Raster(name) = item {
+                    placed.push((*name, handle));
+                }
             }
         }
     }
@@ -951,16 +962,36 @@ fn gathered_rasters(
         crate::scene::model::image_model::register_source(name, std::sync::Arc::new(png));
     }
     let mut document = Document::new();
+    let mut placed = Vec::new();
+    let mut block_handles = Vec::new();
     for (name, items) in blocks {
-        let mut record = BlockRecord::new(name);
+        let mut record = BlockRecord::new(*name);
         record.handle = document.allocate_handle();
         let handle = record.handle;
         document.block_records.add(record).unwrap();
-        add(&mut document, Some(handle), items);
+        block_handles.push((*name, handle));
+        add(&mut document, Some(handle), items, &mut placed);
     }
-    add(&mut document, None, model);
+    add(&mut document, None, model, &mut placed);
+    if let Some((block, [a, b])) = sort {
+        let block = block_handles
+            .iter()
+            .find(|(name, _)| *name == block)
+            .unwrap()
+            .1;
+        let handle_of = |name| placed.iter().find(|(raster, _)| *raster == name).unwrap().1;
+        let (a, b) = (handle_of(a), handle_of(b));
+        let mut table = SortEntitiesTable::for_block(block);
+        table.handle = document.allocate_handle();
+        table.add_entry(a, b);
+        table.add_entry(b, a);
+        document
+            .objects
+            .insert(table.handle, ObjectType::SortEntitiesTable(table));
+    }
     let mut scene = crate::scene::Scene::new();
     scene.document = document;
+    scene.populate_images_from_document();
     let images = scene.images_arc();
     rasters
         .iter()
@@ -975,19 +1006,24 @@ fn gathered_rasters(
 }
 
 /// OUTER draws SUB before its own raster, so the raster inside SUB lies under
-/// it, however high its rank inside SUB. Its folded draw-order bias carries
-/// it past the outer raster; the underlay orders by the insert path instead.
+/// it. Folding SUB's share into its rank carries the inner raster's draw-order
+/// bias past the outer raster; the underlay orders by the insert path.
 #[test]
 fn a_raster_in_a_nested_block_stays_under_its_inserts_later_sibling() {
     let rasters = gathered_rasters(
         &[
-            ("SUB", &[Item::Lines(40), Item::Raster("nested-sub.png")]),
+            ("SUB", &[Item::Raster("nested-sub.png")]),
             (
                 "OUTER",
-                &[Item::Insert("SUB"), Item::Raster("nested-outer.png")],
+                &[
+                    Item::Insert("SUB"),
+                    Item::Raster("nested-outer.png"),
+                    Item::Lines(2),
+                ],
             ),
         ],
         &[Item::Insert("OUTER")],
+        None,
         &["nested-sub.png", "nested-outer.png"],
     );
     let (nested, outer) = (&rasters[0], &rasters[1]);
@@ -998,16 +1034,14 @@ fn a_raster_in_a_nested_block_stays_under_its_inserts_later_sibling() {
         outer.draw_depth
     );
     assert_eq!((nested.draw_order.len(), outer.draw_order.len()), (3, 2));
-    assert_eq!(
-        image_gpu::compare_orders(&nested.draw_order, &outer.draw_order),
-        std::cmp::Ordering::Less
-    );
+    assert!(nested.draw_order < outer.draw_order);
 }
 
-/// Neighbouring rasters of a large block in a large drawing keep their order,
-/// where their folded draw-order bias can round to one value.
+/// Neighbouring rasters of a large block in a large drawing, the second sent
+/// under the first: their folded draw-order bias rounds to one value, and
+/// the upload order would put the second on top.
 #[test]
-fn neighbouring_rasters_of_a_large_block_keep_their_order() {
+fn neighbouring_rasters_of_a_large_block_keep_their_draw_order() {
     let rasters = gathered_rasters(
         &[(
             "LARGE",
@@ -1019,10 +1053,14 @@ fn neighbouring_rasters_of_a_large_block_keep_their_order() {
             ],
         )],
         &[Item::Lines(12_000), Item::Insert("LARGE")],
+        Some(("LARGE", ["large-first.png", "large-second.png"])),
         &["large-first.png", "large-second.png"],
     );
+    let (first, second) = (&rasters[0], &rasters[1]);
     assert_eq!(
-        image_gpu::compare_orders(&rasters[0].draw_order, &rasters[1].draw_order),
-        std::cmp::Ordering::Less
+        first.draw_depth.to_bits(),
+        second.draw_depth.to_bits(),
+        "the folded bias no longer ties: the case tests nothing"
     );
+    assert!(second.draw_order < first.draw_order);
 }

@@ -86,6 +86,11 @@ fn clip_triangles_px(img: &document::entities::RasterImage) -> Vec<[f64; 2]> {
     }
 }
 
+/// One sort key per level, outermost INSERT first: `(sort key, handle)` of
+/// the INSERT or entity in its own block, compared as `Scene::draw_depth_map`
+/// orders a block (the SORTENTSTABLE key, else the handle itself).
+pub type DrawOrderPath = Arc<[(u64, u64)]>;
+
 #[derive(Clone, Debug)]
 pub struct ImageModel {
     pub render_instance: Option<super::instance_model::RenderInstance>,
@@ -119,7 +124,7 @@ pub struct ImageModel {
     pub draw_depth: f32,
     /// Exact DRAWORDER of this occurrence, see
     /// `InstanceContext::draw_order_path`. Empty: `draw_depth` alone.
-    pub draw_order: Arc<[f32]>,
+    pub draw_order: DrawOrderPath,
     /// Textured triangles of the image's VISIBLE region — the full quad, or
     /// (when the entity carries a clip boundary) the triangulated clip polygon
     /// — so the raster is drawn only inside its clip boundary.

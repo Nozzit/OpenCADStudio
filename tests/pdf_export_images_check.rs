@@ -140,6 +140,7 @@ fn image() -> PlotImage {
             corners,
             corners_low: [[0.0; 3]; 4],
             draw_depth: 0.5,
+            draw_order: Default::default(),
             verts: [0, 1, 2, 0, 2, 3]
                 .into_iter()
                 .map(|i| ImageQuadVertex {
