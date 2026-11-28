@@ -777,6 +777,7 @@ fn raster_at(x0: f32, x1: f32, z: f32, rgba: [u8; 4], draw_depth: f32) -> ImageM
         corners,
         corners_low: [[0.0; 3]; 4],
         draw_depth,
+        draw_order: Default::default(),
         verts: vec![
             vertex(0, [0.0, 1.0]),
             vertex(1, [1.0, 1.0]),
@@ -893,4 +894,135 @@ fn rasters_are_an_underlay_in_every_style_but_2d_wireframe() {
             assert_eq!(viewport.raster_underlay, underlay, "{mode:?}");
         }
     }
+}
+
+/// One entity of a test drawing for [`gathered_rasters`].
+enum Item {
+    Lines(usize),
+    Raster(&'static str),
+    Insert(&'static str),
+}
+
+/// The rasters of a drawing built from `blocks` (each defined before the
+/// blocks that insert it) and `model`, as OCS gathers them for the view, in
+/// the order of `rasters`.
+fn gathered_rasters(
+    blocks: &[(&str, &[Item])],
+    model: &[Item],
+    rasters: &[&str],
+) -> Vec<ImageModel> {
+    use document::entities::{Insert, Line, RasterImage};
+    use document::tables::BlockRecord;
+    use document::types::Vector3;
+    use document::{Document, EntityType, Handle};
+
+    fn add(document: &mut Document, owner: Option<Handle>, items: &[Item]) {
+        let origin = Vector3::new(0.0, 0.0, 0.0);
+        for item in items {
+            let entities: Vec<EntityType> = match item {
+                Item::Lines(count) => (0..*count)
+                    .map(|row| {
+                        let y = row as f64;
+                        EntityType::Line(Line::from_points(
+                            Vector3::new(0.0, y, 0.0),
+                            Vector3::new(10.0, y, 0.0),
+                        ))
+                    })
+                    .collect(),
+                Item::Raster(name) => vec![EntityType::RasterImage(RasterImage::with_size(
+                    name, origin, 1.0, 1.0, 10.0, 10.0,
+                ))],
+                Item::Insert(name) => vec![EntityType::Insert(Insert::new(name, origin))],
+            };
+            for mut entity in entities {
+                if let Some(owner) = owner {
+                    entity.common_mut().owner_handle = owner;
+                }
+                document.add_entity(entity).unwrap();
+            }
+        }
+    }
+
+    for name in rasters {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        crate::scene::model::image_model::register_source(name, std::sync::Arc::new(png));
+    }
+    let mut document = Document::new();
+    for (name, items) in blocks {
+        let mut record = BlockRecord::new(name);
+        record.handle = document.allocate_handle();
+        let handle = record.handle;
+        document.block_records.add(record).unwrap();
+        add(&mut document, Some(handle), items);
+    }
+    add(&mut document, None, model);
+    let mut scene = crate::scene::Scene::new();
+    scene.document = document;
+    let images = scene.images_arc();
+    rasters
+        .iter()
+        .map(|name| {
+            images
+                .iter()
+                .find(|image| image.file_path.ends_with(name))
+                .unwrap_or_else(|| panic!("{name} is gathered"))
+                .clone()
+        })
+        .collect()
+}
+
+/// OUTER draws SUB before its own raster, so the raster inside SUB lies under
+/// it, however high its rank inside SUB. Its folded draw-order bias carries
+/// it past the outer raster; the underlay orders by the insert path instead.
+#[test]
+fn a_raster_in_a_nested_block_stays_under_its_inserts_later_sibling() {
+    let rasters = gathered_rasters(
+        &[
+            ("SUB", &[Item::Lines(40), Item::Raster("nested-sub.png")]),
+            (
+                "OUTER",
+                &[Item::Insert("SUB"), Item::Raster("nested-outer.png")],
+            ),
+        ],
+        &[Item::Insert("OUTER")],
+        &["nested-sub.png", "nested-outer.png"],
+    );
+    let (nested, outer) = (&rasters[0], &rasters[1]);
+    assert!(
+        nested.draw_depth > outer.draw_depth,
+        "the folded bias no longer crosses ({} vs {}): the case tests nothing",
+        nested.draw_depth,
+        outer.draw_depth
+    );
+    assert_eq!((nested.draw_order.len(), outer.draw_order.len()), (3, 2));
+    assert_eq!(
+        image_gpu::compare_orders(&nested.draw_order, &outer.draw_order),
+        std::cmp::Ordering::Less
+    );
+}
+
+/// Neighbouring rasters of a large block in a large drawing keep their order,
+/// where their folded draw-order bias can round to one value.
+#[test]
+fn neighbouring_rasters_of_a_large_block_keep_their_order() {
+    let rasters = gathered_rasters(
+        &[(
+            "LARGE",
+            &[
+                Item::Lines(1_000),
+                Item::Raster("large-first.png"),
+                Item::Raster("large-second.png"),
+                Item::Lines(998),
+            ],
+        )],
+        &[Item::Lines(12_000), Item::Insert("LARGE")],
+        &["large-first.png", "large-second.png"],
+    );
+    assert_eq!(
+        image_gpu::compare_orders(&rasters[0].draw_order, &rasters[1].draw_order),
+        std::cmp::Ordering::Less
+    );
 }

@@ -105,8 +105,9 @@ pub struct ImageGpu {
     /// more when the raster is clipped to a triangulated polygon.
     pub vertex_count: u32,
     pub instance_count: u32,
-    /// Each instance's DRAWORDER, as in `instance_buffer`.
-    pub instance_orders: Arc<[f32]>,
+    /// Each instance's exact DRAWORDER (`ImageModel::draw_order`), in the
+    /// order of `instance_buffer`.
+    pub instance_orders: Arc<[Arc<[f32]>]>,
     pub bind_group: wgpu::BindGroup,
     _texture: wgpu::Texture,
     _sampler: Arc<wgpu::Sampler>,
@@ -213,7 +214,16 @@ impl ImageGpu {
                 }
             })
             .collect();
-        let instance_orders: Arc<[f32]> = instances.iter().map(|i| i.draw_depth).collect();
+        let instance_orders: Arc<[Arc<[f32]>]> = models
+            .iter()
+            .map(|model| {
+                if model.draw_order.is_empty() {
+                    Arc::from([model.draw_depth])
+                } else {
+                    Arc::clone(&model.draw_order)
+                }
+            })
+            .collect();
         let instance_buffer = Arc::new(super::gpu_upload::upload_buffer(
             device,
             queue,
@@ -581,19 +591,28 @@ pub(super) fn underlay_draws(images: &[ImageGpu]) -> Vec<(usize, std::ops::Range
     back_to_front(images.iter().map(|image| &*image.instance_orders))
 }
 
+/// Paths compare rank by rank, outermost INSERT first.
+pub(super) fn compare_orders(a: &[f32], b: &[f32]) -> std::cmp::Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| a.total_cmp(b))
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
+}
+
 fn back_to_front<'a>(
-    orders: impl Iterator<Item = &'a [f32]>,
+    orders: impl Iterator<Item = &'a [Arc<[f32]>]>,
 ) -> Vec<(usize, std::ops::Range<u32>)> {
-    let mut placements: Vec<(f32, usize, u32)> = orders
+    let mut placements: Vec<(&[f32], usize, u32)> = orders
         .enumerate()
         .flat_map(|(image, orders)| {
             orders
                 .iter()
                 .enumerate()
-                .map(move |(instance, &order)| (order, image, instance as u32))
+                .map(move |(instance, order)| (&**order, image, instance as u32))
         })
         .collect();
-    placements.sort_by(|a, b| a.0.total_cmp(&b.0));
+    placements.sort_by(|a, b| compare_orders(a.0, b.0));
     let mut draws: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
     for (_, image, instance) in placements {
         match draws.last_mut() {
@@ -607,27 +626,51 @@ fn back_to_front<'a>(
 #[cfg(test)]
 mod underlay_tests {
     use super::back_to_front;
+    use std::sync::Arc;
+
+    fn orders(paths: &[&[f32]]) -> Vec<Arc<[f32]>> {
+        paths.iter().map(|path| Arc::from(*path)).collect()
+    }
 
     #[test]
     fn underlay_draws_rasters_back_to_front_per_placement() {
         // Image 0 is a block raster placed twice, around image 1.
-        let block: &[f32] = &[0.6, 0.2];
-        let photo: &[f32] = &[0.4];
+        let block = orders(&[&[0.6], &[0.2]]);
+        let photo = orders(&[&[0.4]]);
         assert_eq!(
-            back_to_front([block, photo].into_iter()),
+            back_to_front([&block[..], &photo[..]].into_iter()),
             vec![(0, 1..2), (1, 0..1), (0, 0..1)]
         );
     }
 
     #[test]
     fn underlay_merges_neighbouring_placements_and_keeps_ties_in_order() {
-        let tile_a: &[f32] = &[0.1, 0.2, 0.3];
-        let tile_b: &[f32] = &[0.1, 0.2, 0.3];
+        let tile_a = orders(&[&[0.1], &[0.2], &[0.3]]);
+        let tile_b = orders(&[&[0.1], &[0.2], &[0.3]]);
         assert_eq!(
-            back_to_front([tile_a, tile_b].into_iter()),
-            vec![(0, 0..1), (1, 0..1), (0, 1..2), (1, 1..2), (0, 2..3), (1, 2..3)]
+            back_to_front([&tile_a[..], &tile_b[..]].into_iter()),
+            vec![
+                (0, 0..1),
+                (1, 0..1),
+                (0, 1..2),
+                (1, 1..2),
+                (0, 2..3),
+                (1, 2..3)
+            ]
         );
-        let sorted: &[f32] = &[-0.5, 0.0, 0.5];
-        assert_eq!(back_to_front([sorted].into_iter()), vec![(0, 0..3)]);
+        let sorted = orders(&[&[-0.5], &[0.0], &[0.5]]);
+        assert_eq!(back_to_front([&sorted[..]].into_iter()), vec![(0, 0..3)]);
+    }
+
+    /// A raster in a nested block sent under a sibling raster of its outer
+    /// block stays under it, however high its own rank inside the sub-block.
+    #[test]
+    fn underlay_orders_nested_blocks_by_their_insert_path() {
+        let red_in_sub_block = orders(&[&[1.0, 0.5, 1.9]]);
+        let blue_in_outer_block = orders(&[&[1.0, 0.7]]);
+        assert_eq!(
+            back_to_front([&blue_in_outer_block[..], &red_in_sub_block[..]].into_iter()),
+            vec![(1, 0..1), (0, 0..1)]
+        );
     }
 }

@@ -7172,6 +7172,7 @@ impl Scene {
                     placed.opacity *= 0.3;
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
+                placed.draw_order = context.draw_order_path(handle, depth_map.as_ref());
                 models.push(collect(placed, context));
             },
         );
