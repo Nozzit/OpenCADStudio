@@ -604,6 +604,14 @@ pub(super) fn underlay_draws(images: &[ImageGpu]) -> Vec<(usize, std::ops::Range
     back_to_front(images.iter().map(|image| &*image.instance_orders))
 }
 
+/// [`underlay_draws`] for the instance orders of each image.
+#[cfg(test)]
+pub(super) fn underlay_draws_for<'a>(
+    orders: impl Iterator<Item = &'a [UnderlayOrder]>,
+) -> Vec<(usize, std::ops::Range<u32>)> {
+    back_to_front(orders)
+}
+
 fn back_to_front<'a>(
     orders: impl Iterator<Item = &'a [UnderlayOrder]>,
 ) -> Vec<(usize, std::ops::Range<u32>)> {

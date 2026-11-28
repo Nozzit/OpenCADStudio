@@ -822,15 +822,20 @@ fn rasters_are_the_underlay_of_the_3d_styles() {
         // both nearer than the green line at depth 0.5. The blue one reaches
         // the GPU first, so only DRAWORDER can put it on top. A white raster
         // ranked highest lies past the far plane.
-        let mut faded = raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6);
+        // Each carries its DRAWORDER path as the gather fills it.
+        let ranked = |mut image: ImageModel, key: u64| {
+            image.draw_order = std::sync::Arc::from([(key, key)]);
+            image
+        };
+        let mut faded = ranked(raster_at(0.2, 0.6, 0.3, [0, 0, 255, 255], 0.6), 20);
         faded.opacity = 0.5;
         pipeline.upload_images(
             &device,
             &queue,
             &[
                 faded,
-                raster_at(-0.7, 0.7, 0.3, [255, 0, 0, 255], 0.2),
-                raster_at(-0.6, -0.2, 1.5, [255, 255, 255, 255], 0.9),
+                ranked(raster_at(-0.7, 0.7, 0.3, [255, 0, 0, 255], 0.2), 10),
+                ranked(raster_at(-0.6, -0.2, 1.5, [255, 255, 255, 255], 0.9), 30),
             ],
         );
         let mut line = WireModel::solid("1".to_string(), Vec::new(), [0.0, 1.0, 0.0, 1.0], false);
@@ -896,6 +901,15 @@ fn rasters_are_an_underlay_in_every_style_but_2d_wireframe() {
     }
 }
 
+/// A one-pixel PNG the raster `name` reads.
+fn register_png(name: &str) {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    crate::scene::model::image_model::register_source(name, std::sync::Arc::new(png));
+}
+
 /// One entity of a test drawing for [`gathered_rasters`].
 enum Item {
     Lines(usize),
@@ -955,11 +969,7 @@ fn gathered_rasters(
     }
 
     for name in rasters {
-        let mut png = Vec::new();
-        image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        crate::scene::model::image_model::register_source(name, std::sync::Arc::new(png));
+        register_png(name);
     }
     let mut document = Document::new();
     let mut placed = Vec::new();
@@ -1063,4 +1073,83 @@ fn neighbouring_rasters_of_a_large_block_keep_their_draw_order() {
         "the folded bias no longer ties: the case tests nothing"
     );
     assert!(second.draw_order < first.draw_order);
+}
+
+/// A raster DRAWORDER put on top keeps its place over a raster added later,
+/// after a run of additions drawn frame by frame. Each addition lands just
+/// under the top raster and halves the label gap to it, until the two
+/// rasters' draw-order biases are one f32; the upload order would then put
+/// the newer raster on top.
+#[test]
+fn a_raster_added_after_many_others_stays_under_the_raster_sent_to_front() {
+    use document::entities::{Line, RasterImage};
+    use document::objects::{ObjectType, SortEntitiesTable};
+    use document::types::Vector3;
+    use document::{Document, EntityType, Handle};
+
+    for name in ["front.png", "added.png"] {
+        register_png(name);
+    }
+    let raster = |name: &str| {
+        EntityType::RasterImage(RasterImage::with_size(
+            name,
+            Vector3::new(0.0, 0.0, 0.0),
+            1.0,
+            1.0,
+            10.0,
+            10.0,
+        ))
+    };
+    let line = |y: f64| {
+        EntityType::Line(Line::from_points(
+            Vector3::new(0.0, y, 0.0),
+            Vector3::new(10.0, y, 0.0),
+        ))
+    };
+    let mut document = Document::new();
+    document.add_entity(line(0.0)).unwrap();
+    let front = document.add_entity(raster("front.png")).unwrap();
+    // DRAWORDER Front: a sort key far above any handle the drawing will give.
+    let model_space = document.header.model_space_block_handle;
+    let mut table = SortEntitiesTable::for_block(model_space);
+    table.handle = document.allocate_handle();
+    let _ = table.add_entry(front, Handle::new(1 << 40));
+    document
+        .objects
+        .insert(table.handle, ObjectType::SortEntitiesTable(table));
+    let mut scene = crate::scene::Scene::new();
+    scene.document = document;
+    scene.populate_images_from_document();
+    scene.draw_depth_map();
+    for row in 1..=22 {
+        scene.add_entity(line(row as f64));
+        scene.draw_depth_map();
+    }
+    scene.add_entity(raster("added.png"));
+    let images = scene.images_arc();
+    let find = |name: &str| {
+        images
+            .iter()
+            .find(|image| image.file_path.ends_with(name))
+            .unwrap_or_else(|| panic!("{name} is gathered"))
+    };
+    let (front, added) = (find("front.png"), find("added.png"));
+    assert_eq!(
+        front.draw_depth.to_bits(),
+        added.draw_depth.to_bits(),
+        "the draw-order biases no longer tie: the case tests nothing"
+    );
+    assert!(added.draw_order < front.draw_order);
+    let orders = |image: &ImageModel| {
+        [image_gpu::UnderlayOrder {
+            path: image.draw_order.clone(),
+            draw_depth: image.draw_depth,
+        }]
+    };
+    // Uploaded in entity order, the added raster last: it still draws first.
+    let (front_order, added_order) = (orders(front), orders(added));
+    assert_eq!(
+        image_gpu::underlay_draws_for([&front_order[..], &added_order[..]].into_iter()),
+        vec![(1, 0..1), (0, 0..1)]
+    );
 }
