@@ -157,10 +157,14 @@ pub(crate) fn announce_token() {
 
 /// Whether `presented` is the session's token, compared in constant time.
 pub(crate) fn token_matches(presented: Option<&str>) -> bool {
-    let expected = api_token().as_bytes();
-    let Some(presented) = presented.map(str::as_bytes) else {
-        return false;
-    };
+    presented.is_some_and(|presented| same_secret(presented, api_token()))
+}
+
+/// Whether two secrets are equal, in time that depends only on their
+/// lengths: every byte pair is compared, so a wrong guess learns nothing from
+/// how quickly it was refused.
+pub(crate) fn same_secret(presented: &str, expected: &str) -> bool {
+    let (presented, expected) = (presented.as_bytes(), expected.as_bytes());
     presented.len() == expected.len()
         && presented
             .iter()
@@ -184,6 +188,10 @@ pub(crate) struct HttpRequest {
     query: Vec<(String, String)>,
     body: Vec<u8>,
     bearer: Option<String>,
+    /// Every header line in arrival order: name in lowercase, value trimmed.
+    headers: Vec<(String, String)>,
+    /// The declared body was larger than the reader's cap, so it was not read.
+    oversized: bool,
 }
 
 impl HttpRequest {
@@ -200,6 +208,25 @@ impl HttpRequest {
 
     pub(crate) fn authorized(&self) -> bool {
         token_matches(self.bearer.as_deref())
+    }
+
+    /// The values of every header called `name` (give it in lowercase).
+    pub(crate) fn headers(&self, name: &str) -> Vec<&str> {
+        self.headers
+            .iter()
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
+
+    pub(crate) fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// Whether the declared body exceeded the cap given to
+    /// [`read_request_capped`]; the body is then empty.
+    pub(crate) fn oversized(&self) -> bool {
+        self.oversized
     }
 }
 
@@ -310,6 +337,15 @@ fn refuse_oversized(stream: &mut TcpStream) -> std::io::Result<Option<HttpReques
 /// Parse one HTTP/1.1 request. `Ok(None)` = the peer hung up cleanly, or the
 /// request blew a size cap (a `431` has already been written in that case).
 pub(crate) fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<HttpRequest>> {
+    read_request_capped(stream, MAX_BODY)
+}
+
+/// [`read_request`] with a body cap of `max_body` bytes: a larger declared
+/// body is not read, and the request comes back [`HttpRequest::oversized`].
+pub(crate) fn read_request_capped(
+    stream: &mut TcpStream,
+    max_body: usize,
+) -> std::io::Result<Option<HttpRequest>> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
     match read_line_capped(&mut reader, &mut line, MAX_LINE) {
@@ -329,6 +365,7 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Htt
     let mut content_length = 0usize;
     let mut header_bytes = 0usize;
     let mut bearer = None;
+    let mut headers = Vec::new();
     loop {
         let mut header = String::new();
         match read_line_capped(&mut reader, &mut header, MAX_LINE) {
@@ -345,32 +382,23 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Htt
         if header.is_empty() {
             break;
         }
-        if let Some(value) = header
-            .strip_prefix("Content-Length:")
-            .or_else(|| header.strip_prefix("content-length:"))
-        {
-            content_length = value.trim().parse().unwrap_or(0);
-        }
         if let Some((name, value)) = header.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("authorization") {
+            let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
+            // Header names are case-insensitive (RFC 9110 5.1).
+            if name == "content-length" {
+                content_length = value.parse().unwrap_or(0);
+            }
+            if name == "authorization" {
                 bearer = value
-                    .trim()
                     .strip_prefix("Bearer ")
                     .map(|token| token.trim().to_owned());
             }
+            headers.push((name, value.to_owned()));
         }
     }
-    if content_length > MAX_BODY {
-        return Ok(Some(HttpRequest {
-            method,
-            path,
-            query,
-            body: Vec::new(),
-            bearer,
-        }));
-    }
-    let mut body = vec![0u8; content_length];
-    if content_length > 0 {
+    let oversized = content_length > max_body;
+    let mut body = vec![0u8; if oversized { 0 } else { content_length }];
+    if !body.is_empty() {
         reader.read_exact(&mut body)?;
     }
     Ok(Some(HttpRequest {
@@ -379,6 +407,8 @@ pub(crate) fn read_request(stream: &mut TcpStream) -> std::io::Result<Option<Htt
         query,
         body,
         bearer,
+        headers,
+        oversized,
     }))
 }
 
@@ -418,6 +448,17 @@ pub(crate) fn write_response(
     status: u16,
     body: &Value,
 ) -> std::io::Result<()> {
+    write_response_with(stream, status, body, &[])
+}
+
+/// [`write_response`] with extra header lines (`("Allow", "POST")`). A null
+/// body is sent as no body at all.
+pub(crate) fn write_response_with(
+    stream: &mut TcpStream,
+    status: u16,
+    body: &Value,
+    extra: &[(&str, &str)],
+) -> std::io::Result<()> {
     let body = if body.is_null() {
         Vec::new()
     } else {
@@ -426,6 +467,7 @@ pub(crate) fn write_response(
     let reason = match status {
         200 => "OK",
         201 => "Created",
+        202 => "Accepted",
         204 => "No Content",
         400 => "Bad Request",
         401 => "Unauthorized",
@@ -433,14 +475,21 @@ pub(crate) fn write_response(
         404 => "Not Found",
         405 => "Method Not Allowed",
         409 => "Conflict",
+        411 => "Length Required",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",
         _ => "OK",
     };
-    let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+    let mut header = format!("HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n");
+    for (name, value) in extra {
+        header.push_str(&format!("{name}: {value}\r\n"));
+    }
+    header.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
-    );
+    ));
     stream.write_all(header.as_bytes())?;
     if !body.is_empty() {
         stream.write_all(&body)?;
@@ -1029,6 +1078,8 @@ mod tests {
             query: Vec::new(),
             body: body.as_bytes().to_vec(),
             bearer: None,
+            headers: Vec::new(),
+            oversized: false,
         }
     }
 

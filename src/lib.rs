@@ -54,7 +54,11 @@ pub mod io;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_http;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_intent;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod mcp_managed;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_ops;
 pub mod modules;
