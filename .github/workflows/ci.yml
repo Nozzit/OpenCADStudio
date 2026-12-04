@@ -53,7 +53,7 @@ jobs:
       - name: cargo test
         env:
           LC_ALL: C
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Runner memory (macOS)
         if: always() && runner.os == 'macOS'
