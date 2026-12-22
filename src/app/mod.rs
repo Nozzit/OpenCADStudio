@@ -1562,6 +1562,16 @@ pub(crate) struct ClipboardState {
     table_cells: Option<table_cells_clipboard::CopiedTableCells>,
 }
 
+/// What one plugin shows in Properties for one selection
+/// (`HostApi::set_selection_properties`).
+struct PluginSelectionProperties {
+    /// The selection it was given for: its revision and its fingerprint. A
+    /// new selection shows before its revision is counted, so one of them
+    /// alone would let old rows stand under other objects.
+    revision: u64,
+    fingerprint: u64,
+    sections: Vec<ocs_plugin_api::host::PropertySection>,
+}
 
 /// The plugin manager and plugin panels: repositories, releases, loaded plugins and the panels' surfaces.
 pub(crate) struct PluginUi {
@@ -1587,6 +1597,9 @@ pub(crate) struct PluginUi {
     /// keep their manifest listed but drop their ribbon tab and command
     /// dispatch. Persisted via [`settings::UserSettings::disabled_plugins`].
     disabled_plugins: rustc_hash::FxHashSet<String>,
+    /// The Properties rows plugins gave for a selection (API v86), by tab id
+    /// and plugin id. Session state: never saved with the drawing.
+    selection_properties: std::collections::BTreeMap<(u64, String), PluginSelectionProperties>,
     /// `(tab id, selection fingerprint)` last broadcast to V4 plugins, so
     /// `SelectionChangedV4` fires once per real change rather than per message.
     #[cfg(not(target_arch = "wasm32"))]
@@ -3322,6 +3335,7 @@ impl OpenCADStudio {
                 panel_widget_ui: std::collections::BTreeMap::new(),
                 panel_table_ui: std::collections::BTreeMap::new(),
                 disabled_plugins: rustc_hash::FxHashSet::default(),
+                selection_properties: std::collections::BTreeMap::new(),
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_selection: None,
                 #[cfg(not(target_arch = "wasm32"))]
