@@ -1,7 +1,7 @@
 name: trial
 on:
-  push:
-    branches: [trial-addons]
+  pull_request:
+    branches: [trial-base]
 permissions:
   contents: read
 concurrency: {group: trial, cancel-in-progress: true}
