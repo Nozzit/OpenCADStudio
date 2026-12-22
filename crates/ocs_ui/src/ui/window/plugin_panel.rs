@@ -134,8 +134,13 @@ pub struct HostTableViewState {
 /// The room inside the edge of a field group without a title.
 const GROUP_INSET: f32 = km::GRID_INSET_L;
 
-/// The room a heading takes above it, on top of the gap between controls.
-const HEADING_ROOM: f32 = 8.0;
+/// The room a heading takes above it, on top of the gap between controls:
+/// the eye then sees about twice the room above it that is under it.
+const HEADING_ROOM: f32 = km::ROW_H;
+
+/// The room above and under a field without a label, on top of the gap
+/// between controls.
+const FIELD_ROOM: f32 = 2.0;
 
 impl PluginPanelState {
     /// The `view` of `control` in the stack `controls`: a heading stands
@@ -1008,7 +1013,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = panel_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -1028,9 +1033,9 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                grid_row(
+                field_row(
                     label,
-                    grid_field(current, self.hint(id), is_disabled, move |val| {
+                    panel_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
@@ -1039,19 +1044,13 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let mut input = text_input(self.hint(id), current)
-                    .secure(true)
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .padding(kit::FIELD_PAD)
-                    .style(grid_field_style)
-                    .width(Fill);
-                if !is_disabled {
-                    input = input.on_input(move |val| {
+                field_row(
+                    label,
+                    panel_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    });
-                }
-                grid_row(label, input)
+                    })
+                    .secure(true),
+                )
             }
             DialogControl::Slider {
                 id,
@@ -1181,7 +1180,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = panel_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1868,22 +1867,34 @@ impl PluginPanelState {
 // ── Kit mapping ──────────────────────────────────────────────────────────────
 
 /// A control as a row of the Properties grid: `label` in the name cell,
-/// `value` in the value cell, or over the whole row when there is no label.
+/// `value` in the value cell. Without a label, `value` over the full width.
 fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     if label.is_empty() {
-        return kit::wide_row_view(value.into());
+        return container(value).width(Fill).into();
     }
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
+/// A text field as a [`grid_row`]. Without a label it stands alone (a search
+/// field), so it is drawn as a box one toolbar row high.
+fn field_row<'a>(label: &str, field: text_input::TextInput<'a, Message>) -> Element<'a, Message> {
+    if !label.is_empty() {
+        return grid_row(label, field);
+    }
+    let field = field
+        .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
+        .style(box_field_style);
+    container(field).padding([FIELD_ROOM, 0.0]).width(Fill).into()
+}
+
 /// A text field filling a grid value cell, showing `hint` while empty;
 /// read-only, and muted, while `disabled`.
-fn grid_field<'a>(
+fn panel_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
     on_input: impl Fn(String) -> Message + 'a,
-) -> Element<'a, Message> {
+) -> text_input::TextInput<'a, Message> {
     let mut input = text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
@@ -1893,7 +1904,7 @@ fn grid_field<'a>(
     if !disabled {
         input = input.on_input(on_input);
     }
-    input.into()
+    input
 }
 
 /// A value cell's content inset like the grid's text.
@@ -2205,6 +2216,19 @@ fn host_edit_fields_view<'a>(
 /// takes no input.
 fn grid_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = kit::field_style(theme, status);
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = chrome::muted(theme);
+    }
+    style
+}
+
+/// The style of a field that stands alone: the kit's filled box, with an
+/// edge that shows where to type on a light surface too.
+fn box_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = kit::combo_style(theme, status);
+    if !matches!(status, text_input::Status::Focused { .. }) {
+        style.border.color = chrome::border(theme);
+    }
     if matches!(status, text_input::Status::Disabled) {
         style.value = chrome::muted(theme);
     }
