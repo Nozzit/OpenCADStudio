@@ -1,5 +1,7 @@
 //! A plugin's tab strip (API v57) in a palette-style dock panel.
 
+use iced::widget::column;
+
 use super::*;
 
 impl PluginPanelState {
