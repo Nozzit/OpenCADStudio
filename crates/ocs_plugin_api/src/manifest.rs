@@ -482,6 +482,10 @@
 /// left (#5418). A v83 host cannot decode it, so a plugin that sends it
 /// declares v84.
 ///
+/// v85 adds `row_colors` at the end of dialog and panel definitions and
+/// appends `DialogValue::RowAccent` (tag 14). Plugins sending list row
+/// accents declare v85 so older hosts never receive the new update.
+///
 /// v86 appends `PluginRequest::SetSelectionProperties` (request tag 81) with
 /// the `HostApi` default `set_selection_properties` and the types
 /// `PropertySection` and `PropertyRow`: a plugin shows rows of its own in the
