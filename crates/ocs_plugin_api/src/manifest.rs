@@ -510,6 +510,8 @@
 /// v88 reports Enter in a one-line text field of a panel as the action
 /// `"submit"` of `HostNotification::PanelAction`, with the field's text. The
 /// frame is unchanged; only a plugin that declares v88 receives the action.
+/// It also adds `icon` at the end of `PanelDef`: the panel's own icon, given
+/// like a ribbon tool's. An older host ignores it.
 pub const API_VERSION: u32 = 88;
 
 /// Oldest plugin API major the current host still loads. This keeps previously

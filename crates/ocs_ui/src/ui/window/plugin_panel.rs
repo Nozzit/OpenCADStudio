@@ -13,6 +13,7 @@ use ocs_plugin_api::dialog::{
     ButtonStyle, DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle,
     VerticalAlign,
 };
+use ocs_plugin_api::ribbon::{IconKind, owned::OwnedIconKind};
 use std::collections::{HashMap, HashSet};
 
 use crate::ui::message::Message;
@@ -92,6 +93,8 @@ pub struct PluginPanelState {
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
+    /// The art of the panel's own icon, when the plugin gave one to draw.
+    pub icon: Option<&'static [u8]>,
     /// The date field whose calendar is open, and the month it shows.
     pub open_calendar: crate::ui::window::date_field::OpenCalendar,
 }
@@ -291,6 +294,11 @@ impl PluginPanelState {
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let icon = def.icon.clone().filter(OwnedIconKind::is_drawable_svg);
+        let icon = icon.and_then(|icon| match icon.to_static() {
+            IconKind::Svg(art) => Some(art),
+            IconKind::Glyph(_) => None,
+        });
         let search_choices =
             SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
         let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
@@ -320,6 +328,7 @@ impl PluginPanelState {
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
             svg_handles,
+            icon,
             open_calendar: None,
         }
     }
