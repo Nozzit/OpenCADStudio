@@ -152,6 +152,28 @@ pub fn row_view<'a>(
     .into()
 }
 
+/// A grid row without a name: `value` over the whole width of the row.
+pub fn wide_row_view<'a>(value: Element<'a, Message>) -> Element<'a, Message> {
+    let cell = container(value)
+        .width(Length::Fill)
+        .height(Length::Fixed(km::ROW_H))
+        .align_y(iced::Center)
+        .clip(true)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome::surface(theme))),
+            ..Default::default()
+        });
+    column![
+        row![Space::new().width(km::INDENT), vline(), cell, vline()]
+            .height(Length::Fixed(km::ROW_H)),
+        row![
+            Space::new().width(km::INDENT),
+            line(Length::Fill, Length::Fixed(km::line())),
+        ],
+    ]
+    .into()
+}
+
 /// A value cell holding plain text with the cell padding.
 pub fn value_cell<'a>(value: impl Into<String>, muted: bool) -> Element<'a, Message> {
     container(value_text(value, muted))

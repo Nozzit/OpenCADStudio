@@ -579,7 +579,10 @@ impl<'a> FormControlView<'a> {
                 text: msg,
                 style,
                 align_h,
-            } => styled_text(msg, *style, *align_h),
+            } => {
+                let size = if *style == TextStyle::Heading { 15 } else { 12 };
+                styled_text(text(msg).size(size), *style, *align_h)
+            }
             DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
             DialogControl::Row {
                 controls,
@@ -1545,29 +1548,28 @@ impl<'a> FormControlView<'a> {
 }
 
 /// A [`DialogControl::StyledText`] (API v19), shared by dialogs and dock
-/// panels. Status styles take the theme's own success/warning/danger colour,
-/// adjusted in hue only as far as it needs to read on the panel surface.
+/// panels: `shown`, at the size of the surface it is on, in `style`.
 pub fn styled_text<'a>(
-    msg: &'a str,
+    shown: iced::widget::Text<'a>,
     style: TextStyle,
     align_h: Option<HorizontalAlign>,
 ) -> Element<'a, Message> {
-    let size = if style == TextStyle::Heading { 15 } else { 12 };
-    let mut t = in_text_style(text(msg).size(size), style);
+    let shown = in_text_style(shown, style);
     match align_h {
-        Some(h) => {
-            t = t.align_x(match h {
-                HorizontalAlign::Left => iced::alignment::Horizontal::Left,
-                HorizontalAlign::Center => iced::alignment::Horizontal::Center,
-                HorizontalAlign::Right => iced::alignment::Horizontal::Right,
-            });
-            container(t).width(Fill).into()
-        }
-        None => t.into(),
+        Some(h) => container(shown.align_x(match h {
+            HorizontalAlign::Left => iced::alignment::Horizontal::Left,
+            HorizontalAlign::Center => iced::alignment::Horizontal::Center,
+            HorizontalAlign::Right => iced::alignment::Horizontal::Right,
+        }))
+        .width(Fill)
+        .into(),
+        None => shown.into(),
     }
 }
 
-/// `shown` in the weight and colour of `style`, at the size it has.
+/// `shown` in the weight and colour of `style`, at the size it has. Status
+/// styles take the theme's own success/warning/danger colour, adjusted in hue
+/// only as far as it needs to read on the panel surface.
 pub(crate) fn in_text_style<'a>(shown: iced::widget::Text<'a>, style: TextStyle) -> iced::widget::Text<'a> {
     let bold = iced::Font::DEFAULT.weight(iced::font::Weight::Bold);
     match style {

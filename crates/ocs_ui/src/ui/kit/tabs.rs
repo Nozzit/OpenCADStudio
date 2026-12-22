@@ -9,6 +9,16 @@ use iced::{Background, Element, Length, Padding, Theme};
 
 /// The tabs `items` (label, message), `active` lit, in a palette band.
 pub fn tabs<'a>(items: Vec<(String, Message)>, active: usize) -> Element<'a, Message> {
+    let items = items
+        .into_iter()
+        .map(|(name, message)| (name, Some(message)))
+        .collect();
+    super::band(tab_strip(items, active))
+}
+
+/// The strip of [`tabs`] without its band, for a place that is inset
+/// already. A tab without a message is muted and cannot be pressed.
+pub fn tab_strip<'a>(items: Vec<(String, Option<Message>)>, active: usize) -> Element<'a, Message> {
     let parts = items.into_iter().enumerate().map(|(i, (name, message))| {
         let is_active = i == active;
         // Tabs share the width in proportion to their labels, so a long one
@@ -27,7 +37,7 @@ pub fn tabs<'a>(items: Vec<(String, Message)>, active: usize) -> Element<'a, Mes
             .center(Length::Fill)
             .clip(true),
         )
-        .on_press(message)
+        .on_press_maybe(message)
         .clip(true)
         .width(Length::FillPortion(portion))
         .height(Length::Fixed(km::TOOL_H - 2.0 * km::line()))
@@ -42,7 +52,9 @@ pub fn tabs<'a>(items: Vec<(String, Message)>, active: usize) -> Element<'a, Mes
                 } else {
                     None
                 },
-                text_color: if is_active || hovered {
+                text_color: if status == button::Status::Disabled {
+                    chrome::muted(theme)
+                } else if is_active || hovered {
                     chrome::strong(theme)
                 } else {
                     chrome::tab_text(theme)
@@ -52,15 +64,14 @@ pub fn tabs<'a>(items: Vec<(String, Message)>, active: usize) -> Element<'a, Mes
         })
         .into()
     });
-    super::band(
-        container(row(parts).spacing(km::line()))
-            .padding(Padding::new(km::line()))
-            .width(Length::Fill)
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(chrome::surface_raised(theme))),
-                ..Default::default()
-            }),
-    )
+    container(row(parts).spacing(km::line()))
+        .padding(Padding::new(km::line()))
+        .width(Length::Fill)
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome::surface_raised(theme))),
+            ..Default::default()
+        })
+        .into()
 }
 
 /// One vertical tab along a palette's side (Tool Palettes, Authoring
