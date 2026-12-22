@@ -1,6 +1,7 @@
 //! Typing in a plugin panel that the plugin keeps registering again.
 
 use super::*;
+use crate::app::Message;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced_test::runtime::user_interface::{Cache, UserInterface};
@@ -34,7 +35,8 @@ struct Session {
 impl Session {
     /// The panel as it first opens, the cursor in its field.
     fn start(field: fn(&str) -> DialogControl, default: &str) -> Self {
-        use iced_test::core::{renderer::Headless, widget::operation::focusable};
+        use iced_test::core::renderer::Headless;
+        use iced_test::core::widget::operation::{Operation, Outcome, focusable};
 
         let mut app = OpenCADStudio::new_for_test();
         app.tabs[0].is_start = false;
@@ -49,7 +51,12 @@ impl Session {
         session.send(PluginPanelMsg::SectionToggle(PANEL.into(), "none".into()));
         let view = session.app.plugin_panels[PANEL].view(1, 300.0, Default::default());
         let mut ui = UserInterface::build(view, SIZE, Cache::default(), &mut session.renderer);
-        ui.operate(&session.renderer, &mut focusable::focus_next::<()>());
+        let mut step: Box<dyn Operation> = Box::new(focusable::focus_next());
+        loop {
+            ui.operate(&session.renderer, step.as_mut());
+            let Outcome::Chain(next) = step.finish() else { break };
+            step = next;
+        }
         session.cache = Some(ui.into_cache());
         session
     }
@@ -82,7 +89,8 @@ impl Session {
             Key::Character(text) => Some(text.clone()),
             _ => None,
         };
-        let event = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+        let held = iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(modifiers));
+        let pressed = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
             text,
             key: key.clone(),
             modified_key: key,
@@ -97,7 +105,7 @@ impl Session {
         let _ = ui.update(
             &window::Headless,
             &shell::Waker::noop(),
-            &[event],
+            &[held, pressed],
             iced::mouse::Cursor::Unavailable,
             &mut self.renderer,
             &mut messages,

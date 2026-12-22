@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::Message;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 use crate::ui::messages::PanelsMsg;
 
@@ -686,9 +687,10 @@ fn enter_in_a_panel_field_submits_its_text() {
     let _one = crate::headless_ui_lock();
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
-    for style in [
-        ocs_plugin_api::dialog::PanelStyle::Palette,
-        ocs_plugin_api::dialog::PanelStyle::Form,
+    // The field is beside its label in a palette and under it in a form.
+    for (style, below) in [
+        (ocs_plugin_api::dialog::PanelStyle::Palette, 0.0),
+        (ocs_plugin_api::dialog::PanelStyle::Form, 20.0),
     ] {
         let panel = api16_text_panel().with_style(style);
         assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
@@ -699,7 +701,7 @@ fn enter_in_a_panel_field_submits_its_text() {
             view,
         );
         let label = ui.find("Length").expect("the field's label").bounds();
-        ui.point_at(iced::Point::new(250.0, label.center_y()));
+        ui.point_at(iced::Point::new(250.0, label.center_y() + below));
         ui.simulate(iced_test::simulator::click());
         assert_eq!(ui.typewrite("2"), Status::Captured, "{style:?}");
         assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?}");
