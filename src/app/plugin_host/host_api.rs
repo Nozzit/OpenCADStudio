@@ -446,10 +446,11 @@ impl HostApi for HostSession<'_> {
         let mut state = crate::ui::window::plugin_panel::PluginPanelState::from_def(panel);
         // A panel registered again (new labels, a plugin started again in
         // another language) stays open if it was, its groups folded as the
-        // user left them.
-        if let Some(before) = self.app.plugin_panels.get(&id) {
+        // user left them and with what the user is typing in it.
+        if let Some(before) = self.app.plugin_panels.remove(&id) {
             state.visible = before.visible;
-            state.keep_folds(before);
+            state.keep_folds(&before);
+            state.continue_typing(before);
         }
         self.app.plugin_panels.insert(id.clone(), state);
         // Each binding gets its empty host-side state, so the first page
