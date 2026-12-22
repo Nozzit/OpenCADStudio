@@ -59,13 +59,15 @@ pub enum SysVar {
 }
 
 /// Reads system variables for `getvar`, by lowercase name. The host passes
-/// it in, so the engine itself never touches the drawing.
+/// it in, so the engine itself never touches the drawing. It may borrow the
+/// drawing: a variable is worked out when an expression names it, and not
+/// before.
 #[derive(Clone)]
-pub struct SysVars(pub std::sync::Arc<SysVarFn>);
+pub struct SysVars<'a>(pub std::rc::Rc<SysVarFn<'a>>);
 
-type SysVarFn = dyn Fn(&str) -> Option<SysVar> + Send + Sync;
+type SysVarFn<'a> = dyn Fn(&str) -> Option<SysVar> + 'a;
 
-impl std::fmt::Debug for SysVars {
+impl std::fmt::Debug for SysVars<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SysVars")
     }
@@ -75,16 +77,16 @@ impl std::fmt::Debug for SysVars {
 /// name, without the `$`), the previous result, the angle mode, the
 /// drawing's length unit and the system variables.
 #[derive(Debug, Clone)]
-pub struct CalcContext {
+pub struct CalcContext<'a> {
     pub vars: HashMap<String, Value>,
     pub ans: Option<Value>,
     pub angle_mode: AngleMode,
     /// Millimetres per drawing unit (INSUNITS); length suffixes convert to it.
     pub base_unit: f64,
-    pub sysvars: Option<SysVars>,
+    pub sysvars: Option<SysVars<'a>>,
 }
 
-impl CalcContext {
+impl CalcContext<'_> {
     pub fn new(angle_mode: AngleMode, base_unit: f64) -> Self {
         Self {
             vars: HashMap::new(),
@@ -96,7 +98,7 @@ impl CalcContext {
     }
 }
 
-impl Default for CalcContext {
+impl Default for CalcContext<'_> {
     /// Degrees, millimetre drawing.
     fn default() -> Self {
         Self::new(AngleMode::Degrees, 1.0)

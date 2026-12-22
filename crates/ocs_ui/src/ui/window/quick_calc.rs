@@ -313,7 +313,7 @@ impl QuickCalcPalette {
     }
 
     /// The evaluation context, every variable defined.
-    pub fn context(&self, base_unit: f64, sysvars: Option<SysVars>) -> CalcContext {
+    pub fn context<'v>(&self, base_unit: f64, sysvars: Option<SysVars<'v>>) -> CalcContext<'v> {
         self.context_and_errors(base_unit, sysvars).0
     }
 

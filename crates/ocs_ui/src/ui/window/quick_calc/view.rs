@@ -510,9 +510,9 @@ fn units<'a>(p: &'a QuickCalcPalette) -> Element<'a, Message> {
 // ── The pallet ──────────────────────────────────────────────────────────
 
 /// Everything the view needs from the app besides the pallet itself.
-pub struct Inputs {
+pub struct Inputs<'a> {
     /// The drawing's system variables, for `getvar`.
-    pub sysvars: Option<crate::calc::SysVars>,
+    pub sysvars: Option<crate::calc::SysVars<'a>>,
     /// Millimetres per drawing unit.
     pub base_unit: f64,
     /// The drawing unit's short name (`mm`, `m`, `in`, …).
@@ -532,7 +532,7 @@ const SCROLLBAR_GAP: f32 = 4.0;
 
 pub fn view<'a>(
     p: &'a QuickCalcPalette,
-    inputs: Inputs,
+    inputs: Inputs<'a>,
     width: f32,
     chrome: Chrome,
 ) -> Element<'a, Message> {
@@ -554,7 +554,7 @@ pub fn view<'a>(
     )
 }
 
-fn body<'a>(p: &'a QuickCalcPalette, inputs: &Inputs, height: f32) -> Element<'a, Message> {
+fn body<'a>(p: &'a QuickCalcPalette, inputs: &Inputs<'_>, height: f32) -> Element<'a, Message> {
     let (ctx, var_errors) = p.context_and_errors(inputs.base_unit, inputs.sysvars.clone());
     let preview = p.preview(&ctx);
     let picking = inputs.pick_step.zip(p.pick);

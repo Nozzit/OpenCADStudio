@@ -4,11 +4,11 @@ use super::*;
 use glam::DVec3;
 use std::f64::consts::{E, FRAC_PI_2, FRAC_PI_4, PI};
 
-fn ctx() -> CalcContext {
+fn ctx() -> CalcContext<'static> {
     CalcContext::default()
 }
 
-fn radians() -> CalcContext {
+fn radians() -> CalcContext<'static> {
     CalcContext::new(AngleMode::Radians, 1.0)
 }
 
@@ -197,7 +197,7 @@ fn variable_definitions() {
 #[test]
 fn getvar_reads_system_variables() {
     let mut c = ctx();
-    c.sysvars = Some(SysVars(std::sync::Arc::new(|name: &str| match name {
+    c.sysvars = Some(SysVars(std::rc::Rc::new(|name: &str| match name {
         "luprec" => Some(SysVar::Number(4.0)),
         "extmax" => Some(SysVar::Point(DVec3::new(10.0, 20.0, 0.0))),
         "clayer" => Some(SysVar::Text),

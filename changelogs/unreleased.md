@@ -61,3 +61,7 @@ Install Update downloads in the background: the window stays usable, the notice 
 ## Surface elevation colors
 
 `SURFACEELEVATIONS` has four more color schemes (#5111). **Mountain** runs from green low through yellow to orange high, and **Depth** from dark blue at the deepest through lighter blues to white. **Mountain and depth** colors below a typed water level with the depth colors and above it with the mountain colors; the change lies exactly on the level with any number or height of ranges and with fading, and the line takes it as `ZERO <elevation>`. **Blue to yellow** grows evenly lighter from dark blue to yellow, so it reads the same for eyes that mix up red and green. The four earlier schemes give the same colors as before.
+
+## System variables
+
+Reading one system variable no longer measures the whole drawing. The first `getvar`, `CAL` line, QuickCalc entry or plugin read after opening a drawing used to tessellate every object for EXTMIN and EXTMAX, whichever variable was asked for. Now only those two do.
