@@ -1,0 +1,22 @@
+name: trial
+on:
+  push:
+    branches: [trial-addons]
+permissions:
+  contents: read
+concurrency: {group: trial, cancel-in-progress: true}
+jobs:
+  native:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev libfreetype6-dev
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with: {toolchain: stable}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: {shared-key: trial}
+      - run: cargo check --locked
+      - env: {LC_ALL: C}
+        run: cargo test --locked --bin OpenCADStudio -- startup marketplace plugin
+      - env: {LC_ALL: C}
+        run: cargo test --locked -p ocs_ui -- plugin_manager
