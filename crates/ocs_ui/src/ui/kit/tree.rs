@@ -1,7 +1,6 @@
 //! Rows of a tree or a plain list: indent, fold caret, icon, label, note
 //! and a trailing control (a switch, a count), 18 px high like the grid's
-//! rows, and higher only for a second line, a button or a line height of its
-//! own.
+//! rows, and higher only for a second line or a line height of its own.
 
 use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
@@ -99,12 +98,6 @@ impl<'a> TreeRow<'a> {
     pub fn detail(mut self, detail: impl Into<Element<'a, Message>>) -> Self {
         self.detail = Some(detail.into());
         self
-    }
-
-    /// A [`super::row_button`] at the row's end; the first line is then as
-    /// high as a toolbar's.
-    pub fn button(self, button: iced::widget::Button<'a, Message>) -> Self {
-        self.line_h(km::TOOL_H).trailing(button)
     }
 
     /// The height of the row's first line.

@@ -689,7 +689,7 @@ impl OpenCADStudio {
                     // automation reads typed state without parsing Rust
                     // debug output.
                     ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. } => json!({"id":id,"kind":"Checkbox","value":panel.bool_values.get(id)}),
-                    ocs_plugin_api::dialog::DialogControl::ListRow { id, title, detail, note, fold, button, .. } => json!({"id":id,"kind":"ListRow","title":title,"detail":detail,"note":note,"fold":fold,"button":button,"value":panel.bool_values.get(id)}),
+                    ocs_plugin_api::dialog::DialogControl::ListRow { id, title, detail, note, fold, button, indent, .. } => json!({"id":id,"kind":"ListRow","title":title,"detail":detail,"note":note,"fold":fold,"button":button,"indent":indent,"value":panel.bool_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::Choice { id, options, .. } => {
                         let index = panel.choice_values.get(id).copied();
                         let text = index.map(|index| options.get(index).cloned().unwrap_or_default());
@@ -6605,6 +6605,7 @@ mod tests {
             fold: None,
             note: None,
             button,
+            indent: 0,
         };
         let panel = PanelDef::new("map", "Map")
             .with_control(row("roads", Some(RowMark::Eye(false)), Some("Add".into())))

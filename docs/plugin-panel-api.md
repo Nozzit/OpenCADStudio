@@ -68,6 +68,7 @@ let row = DialogControl::ListRow {
     fold: Some(false),
     note: Some("1,071".into()),
     button: Some("Update".into()),
+    indent: 0,
 };
 ```
 
@@ -84,7 +85,9 @@ the row's id:
   a `Bool` update sets it.
 - The row does not fold anything itself. On a `click`, register the panel
   again with `fold: Some(true)` and the controls that belong under the row
-  after it.
+  after it. Give rows under it an `indent` one higher: each level moves the
+  arrow, mark, title and detail one arrow width to the right, six levels at
+  most; the note and the button stay at the end.
 - A title or note without room is cut with "…" and shown whole in a
   tooltip. The detail wraps, so it can carry a message; give it
   `TextStyle::Success` or `TextStyle::Danger` for a state.

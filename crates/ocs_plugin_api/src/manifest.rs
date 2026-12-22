@@ -494,8 +494,8 @@
 /// v86.
 ///
 /// v87 appends `DialogControl::ListRow` (wire tag 32) with `RowMark`: a flat
-/// row of a list with an optional second line, mark, fold arrow, note and
-/// button, reporting `"click"`, `"change"` and `"button"`. A v86 host cannot
+/// row of a list with an optional second line, mark, fold arrow, note,
+/// button and indent, reporting `"click"`, `"change"` and `"button"`. A v86 host cannot
 /// decode it, so a plugin that sends it declares v87.
 pub const API_VERSION: u32 = 87;
 

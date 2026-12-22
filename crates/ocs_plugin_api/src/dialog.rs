@@ -618,7 +618,9 @@ pub enum DialogControl {
     /// the `mark`, the `title`, the muted `note` at the end and a small
     /// `button`; under the title the `detail`, in `detail_style`. A title or
     /// note without room is cut with "…" and whole in a tooltip; the detail
-    /// wraps.
+    /// wraps. `indent` moves all but the note and the button to the right, one
+    /// arrow width a level and six levels at most, so a row shows what it
+    /// belongs to.
     ///
     /// The plugin hears `"click"` for the row, its arrow included,
     /// `"change"` for the mark (`"toggle"` in a dialog, as a
@@ -645,6 +647,8 @@ pub enum DialogControl {
         note: Option<String>,
         #[serde(default)]
         button: Option<String>,
+        #[serde(default)]
+        indent: u8,
     },
 }
 
@@ -2601,9 +2605,11 @@ mod tests {
                 fold: Some(true),
                 note: Some("3".to_owned()),
                 button: Some("Add".to_owned()),
+                indent: 2,
             };
             let bytes = bincode::serialize(&row).expect("serialize control");
             assert_eq!(tag(&bytes), 32);
+            assert_eq!(bytes.last(), Some(&2));
             let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
             assert_eq!(back, row);
             assert_eq!(back.id(), Some("roads"));

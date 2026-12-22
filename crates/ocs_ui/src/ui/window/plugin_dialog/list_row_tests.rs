@@ -17,6 +17,7 @@ fn roads(mark: RowMark) -> DialogControl {
         fold: Some(false),
         note: Some("three".to_string()),
         button: Some("Add".to_string()),
+        indent: 0,
     }
 }
 

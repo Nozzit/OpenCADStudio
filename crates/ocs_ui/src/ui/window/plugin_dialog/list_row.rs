@@ -9,6 +9,10 @@ use super::*;
 use crate::ui::{icons, kit};
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 
+/// The deepest indent a list row is drawn with: a deeper one would leave its
+/// title no room in a narrow panel.
+const MAX_INDENT: u8 = 6;
+
 /// The parts of a list row that report a press.
 enum Part {
     Row,
@@ -57,12 +61,15 @@ pub(crate) fn list_row<'a>(
         fold,
         note,
         button,
+        indent,
     } = control
     else {
         return column![].into();
     };
     let message = |part| (!is_disabled).then(|| press(panel, id, part));
     let mut row = kit::tree_row(title)
+        .depth(u16::from((*indent).min(MAX_INDENT)))
+        .line_h(km::TOOL_H)
         .muted(is_disabled)
         .tip_when_cut(!has_tip);
     if let Some(open) = fold {
@@ -79,12 +86,10 @@ pub(crate) fn list_row<'a>(
             text(detail).size(ui_text::UI).line_height(ui_text::line()),
             *detail_style,
         ));
-    } else {
-        row = row.line_h(km::TOOL_H);
     }
     if let Some(caption) = button {
         let button = kit::row_button(caption, message(Part::Button));
-        row = row.button(match panel {
+        row = row.trailing(match panel {
             Some(_) => button,
             None => button.style(dialog_row_button_style),
         });
