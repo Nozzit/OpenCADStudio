@@ -1474,6 +1474,9 @@ pub enum ChangeKind {
     Added,
     Removed,
     Modified,
+    /// Only extended data that nothing in the program reads. Never enters the
+    /// geometry journal; see [`Scene::note_record_changes`].
+    Record,
 }
 
 /// One geometry mutation's delta record. `changes` names the exact handles that
@@ -2033,6 +2036,7 @@ fn compose_wire_gpu_patches(first: &WireGpuPatch, second: WireGpuPatch) -> WireG
                 (ChangeKind::Removed, _) => ChangeKind::Modified,
                 (ChangeKind::Modified, ChangeKind::Removed) => ChangeKind::Removed,
                 (ChangeKind::Modified, _) => ChangeKind::Modified,
+                (ChangeKind::Record, next) => next,
             };
         } else {
             change_slots.insert(handle, changes.len());
@@ -2347,6 +2351,7 @@ struct PaperSheetRenderCache {
 /// mutations behind (or predates the oldest retained delta) can't be replayed
 /// and does a one-time full rebuild — the safe fallback, not a correctness hole.
 const GEOMETRY_JOURNAL_CAP: usize = 256;
+const RECORD_JOURNAL_CAP: usize = 65_536;
 
 /// Whether the persistent per-entity GPU wire arena (`OCS_WIRE_GPU_PATCH`) is
 /// enabled — patches one entity's instance slab on an edit instead of rebuilding
@@ -3736,6 +3741,11 @@ pub struct Scene {
     pub tessellation: Box<Tessellation>,
     /// The counters the caches key on (`Epochs`).
     pub epochs: Epochs,
+    /// Which entities got other extended data that nothing in the program
+    /// reads, by [`Epochs::document_epoch`]; see [`Scene::note_record_changes`].
+    record_journal: std::collections::VecDeque<(u64, Handle)>,
+    /// The epoch of the last entry dropped from `record_journal`.
+    record_journal_floor: u64,
     /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
     pub models: Box<EntityModels>,
     /// How the scene draws what it shows (`DisplaySettings`).
@@ -4333,6 +4343,10 @@ pub struct Epochs {
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
     pub geometry_epoch: u64,
+    /// Advanced, from the same counter, by a change to extended data that
+    /// nothing in the program reads. Whoever draws ignores it; whoever asks
+    /// whether the document changed uses [`Epochs::document_epoch`].
+    record_epoch: u64,
     /// Geometry epoch represented by the model bounds cached on the live
     /// camera. Projection and orientation changes refresh those bounds through
     /// the same filtered fit path when this falls behind `geometry_epoch`.
@@ -4377,10 +4391,16 @@ pub struct Epochs {
 }
 
 impl Epochs {
+    /// Advances with every change to the document, drawn or not.
+    pub fn document_epoch(&self) -> u64 {
+        self.geometry_epoch.max(self.record_epoch)
+    }
+
     fn new() -> Self {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            record_epoch: 0,
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -5417,6 +5437,8 @@ impl Scene {
             content_hints: ContentHints::new(),
             tessellation: Box::new(Tessellation::new()),
             epochs: Epochs::new(),
+            record_journal: Default::default(),
+            record_journal_floor: 0,
             models: Box::new(EntityModels::new()),
             display_settings: DisplaySettings::new(),
             parametrics: Box::new(Parametrics::new()),
@@ -8466,7 +8488,7 @@ impl Scene {
                 };
                 for &(handle, kind) in &deltas {
                     match kind {
-                        ChangeKind::Modified => {}
+                        ChangeKind::Modified | ChangeKind::Record => {}
                         ChangeKind::Removed => {
                             if let Some(old) = depths.remove(&handle.value()) {
                                 let block = draw_depth_owner(&cache.owners, &cache.blocks, cache.home, handle.value())
@@ -16954,6 +16976,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 let mut ops: Vec<IdxOp> = Vec::with_capacity(deltas.len());
                 for (h, kind) in &deltas {
                     match kind {
+                        ChangeKind::Record => {}
                         ChangeKind::Removed => ops.push(IdxOp::Remove(*h)),
                         ChangeKind::Added | ChangeKind::Modified => {
                             match self.session.document.get_entity(*h) {

@@ -391,6 +391,11 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+A record the program does not read itself changes the document, not the
+drawing: writing or removing one, or undoing that, redraws nothing, and plugins
+are told which entity changed (`modified`, and the pair in `records`). A record
+the program does read (`ACAD`, a class stamp, …) redraws as an edit does.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

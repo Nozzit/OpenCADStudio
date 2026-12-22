@@ -284,7 +284,7 @@ impl<'a> HostSession<'a> {
         record.raw_dwg_handle_bits = 0;
         record.raw_dwg_version = None;
         // API v13 dirty regions — before the publish that carries them.
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         self.app.tabs[self.tab].mark_plugin_record_dirty(handle, "NOD".to_string(), epoch);
         if own_scope {
             // The dirty flag must flip BEFORE the scope closes:

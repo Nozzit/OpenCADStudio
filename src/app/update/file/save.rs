@@ -352,7 +352,7 @@ impl OpenCADStudio {
                 filename,
                 ext,
                 version,
-                geometry_epoch: tab.scene.epochs.geometry_epoch,
+                geometry_epoch: tab.scene.epochs.document_epoch(),
                 edit_revision: tab.edit_revision,
                 camera_generation: tab.scene.epochs.camera_generation,
                 // Placeholder — the serialization future below overwrites
@@ -411,7 +411,7 @@ impl OpenCADStudio {
                     };
                     self.tabs[i].scene.session.document.version = entry.version;
                     self.tabs[i].recovery_save_as_required = false;
-                    let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch
+                    let snapshot_is_current = self.tabs[i].scene.epochs.document_epoch()
                         == entry.geometry_epoch
                         && self.tabs[i].edit_revision == entry.edit_revision
                         && self.tabs[i].scene.epochs.camera_generation == entry.camera_generation;
@@ -764,7 +764,7 @@ impl OpenCADStudio {
         // Race guard (the web counterpart of native's `snapshot_is_current`):
         // completion only clears the dirty flag if the tab did not change
         // while the writer ran off-thread.
-        let geometry_epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let geometry_epoch = self.tabs[i].scene.epochs.document_epoch();
         let edit_revision = self.tabs[i].edit_revision;
         let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // Prepare the document here (clone + style sync + dimension bake — the
@@ -1007,7 +1007,7 @@ impl OpenCADStudio {
         // A save may have renamed the tab (Save As): refresh the remembered
         // session list (web session memory).
         self.persist_web_session();
-        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == geometry_epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.document_epoch() == geometry_epoch
             && self.tabs[i].edit_revision == edit_revision
             && self.tabs[i].scene.epochs.camera_generation == camera_generation;
         if snapshot_is_current && !hold_for_host_ack {
@@ -1293,7 +1293,7 @@ impl OpenCADStudio {
             }
         }
 
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.document_epoch();
         let revision = self.tabs[i].edit_revision;
         let camera_generation = self.tabs[i].scene.epochs.camera_generation;
         // A DXF's THUMBNAILIMAGE is a bitmap; a DWG from 2013 on stores a PNG.
@@ -1725,7 +1725,7 @@ impl OpenCADStudio {
             };
         }
 
-        let snapshot_is_current = self.tabs[i].scene.epochs.geometry_epoch == outcome.epoch
+        let snapshot_is_current = self.tabs[i].scene.epochs.document_epoch() == outcome.epoch
             && self.tabs[i].edit_revision == outcome.revision
             && self.tabs[i].scene.epochs.camera_generation == outcome.camera_generation;
         if snapshot_is_current && outcome.purpose != crate::app::SavePurpose::Autosave {

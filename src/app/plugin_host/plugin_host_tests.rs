@@ -3825,6 +3825,7 @@ fn ensure_plugin_state_type_mismatch_does_not_panic() {
 }
 
 mod host_entity_writes;
+mod record_writes;
 
 /// A plugin command: second point commits a Point and ends.
 struct PlacePoint {

@@ -467,6 +467,14 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
 }
 
+/// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
+pub(super) fn reads_record(
+    classes: &crate::plugin::plugin_classes::PluginClassStore,
+    app: &str,
+) -> bool {
+    crate::entities::host_records::read_by_program(app) || classes.owner_of(app).is_some()
+}
+
 impl DocumentTab {
     /// Remember `cmd` as the command Enter repeats. The commands a plugin
     /// sends on its own behalf (LISP's `LSPFLUSH` and `LSPRESUME`, Python's `PY_RESUME`) are
@@ -518,8 +526,15 @@ impl DocumentTab {
         }
     }
 
+    /// Whether the extended data of `app` can show in the drawing or a panel:
+    /// the program reads it itself, or a plugin registered it as the class
+    /// stamp of its objects. Other records are the plugin's own business.
+    pub(super) fn reads_record(&self, app: &str) -> bool {
+        reads_record(&self.plugin_classes, app)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
-    /// `epoch_before` is the geometry epoch before that write.
+    /// `epoch_before` is the document epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) fn mark_plugin_entity_dirty(&mut self, handle: document::Handle, epoch_before: u64) {
         if !self.plugin_dirty_degraded(epoch_before) {
@@ -565,7 +580,7 @@ impl DocumentTab {
         let entities = std::mem::take(&mut self.plugin_dirty_entities);
         let records = std::mem::take(&mut self.plugin_dirty_records);
         let degraded = std::mem::replace(&mut self.plugin_dirty_overflow, false);
-        self.plugin_dirty_epoch = self.scene.epochs.geometry_epoch;
+        self.plugin_dirty_epoch = self.scene.epochs.document_epoch();
         if degraded {
             (Vec::new(), Vec::new())
         } else {
@@ -599,7 +614,7 @@ impl DocumentTab {
         // The journal anchor must be captured BEFORE the drain resets it:
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
-        let replay = self.scene.replay_since(anchor);
+        let replay = self.scene.changes_since(anchor);
         let (legacy_entities, records) = self.take_plugin_dirty();
         let (mut added, mut modified, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
         let mut full_refresh_required = snapshot_failed;
@@ -608,7 +623,9 @@ impl DocumentTab {
                 for (handle, kind) in changes {
                     match kind {
                         crate::scene::ChangeKind::Added => added.push(handle),
-                        crate::scene::ChangeKind::Modified => modified.push(handle),
+                        crate::scene::ChangeKind::Modified | crate::scene::ChangeKind::Record => {
+                            modified.push(handle)
+                        }
                         crate::scene::ChangeKind::Removed => deleted.push(handle),
                     }
                 }

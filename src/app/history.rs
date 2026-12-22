@@ -1702,7 +1702,11 @@ impl OpenCADStudio {
         if let Some(structure) = d.structure.as_mut() {
             self.apply_structure_state(i, structure, undo);
         }
-        let mut changes = self.tabs[i].scene.apply_entity_delta(&d.entities, undo);
+        let classes = std::mem::take(&mut self.tabs[i].plugin_classes);
+        let mut changes = self.tabs[i].scene.apply_entity_delta_reading(&d.entities, undo, &|app| {
+            super::tab_document::reads_record(&classes, app)
+        });
+        self.tabs[i].plugin_classes = classes;
         if let Some((before, after)) = &d.reference_session {
             let state = if undo { before } else { after };
             self.tabs[i].xref_unloaded = state.xref_unloaded.clone();
@@ -1875,16 +1879,23 @@ impl OpenCADStudio {
                 // falls back to a full rebuild instead of presenting a
                 // partial set as complete.
                 scene.bump_history_epoch();
-            } else if !net_changes.is_empty() || !touched_visibility_blocks.is_empty() {
-                for &(handle, _) in &net_changes {
-                    scene.reseed_derived_caches(handle);
+            } else {
+                let (records, drawn): (Vec<_>, Vec<_>) = net_changes
+                    .iter()
+                    .copied()
+                    .partition(|(_, kind)| matches!(kind, crate::scene::ChangeKind::Record));
+                if !drawn.is_empty() || !touched_visibility_blocks.is_empty() {
+                    for &(handle, _) in &drawn {
+                        scene.reseed_derived_caches(handle);
+                    }
+                    scene.bump_entities_with_block_deps(
+                        &drawn,
+                        touched_visibility_blocks,
+                        &[],
+                        false,
+                    );
                 }
-                scene.bump_entities_with_block_deps(
-                    &net_changes,
-                    touched_visibility_blocks,
-                    &[],
-                    false,
-                );
+                scene.note_record_changes(records.into_iter().map(|(handle, _)| handle));
             }
             // Geometry or visibility replay does not change the constraint
             // model. Rebuilding its graph would replace imported networks.
@@ -2170,7 +2181,7 @@ impl OpenCADStudio {
 pub(in crate::app) fn net_entity_changes(
     changes: &[(Handle, crate::scene::ChangeKind)],
 ) -> Vec<(Handle, crate::scene::ChangeKind)> {
-    use crate::scene::ChangeKind::{Added, Modified, Removed};
+    use crate::scene::ChangeKind::{Added, Modified, Record, Removed};
     let mut net: FxHashMap<Handle, crate::scene::ChangeKind> = FxHashMap::default();
     for &(handle, kind) in changes {
         match (net.get(&handle).copied(), kind) {
@@ -2184,8 +2195,11 @@ pub(in crate::app) fn net_entity_changes(
             (Some(Removed), Added) => {
                 net.insert(handle, Modified);
             }
-            (Some(Modified), Removed) => {
+            (Some(Modified | Record), Removed) => {
                 net.insert(handle, Removed);
+            }
+            (Some(Record), kind) => {
+                net.insert(handle, kind);
             }
             (Some(Removed), _) | (Some(Modified), _) => {}
         }
