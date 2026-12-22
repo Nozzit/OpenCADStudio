@@ -3,6 +3,7 @@
 //! and logic are `ui::window::quick_calc`.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -10,7 +11,7 @@ use glam::DVec3;
 use iced::{Element, Task};
 
 use super::{DocumentTab, Message, OpenCADStudio};
-use crate::calc::{CalcContext, SysVar, SysVars};
+use crate::calc::{SysVar, SysVars};
 use crate::command::CadCommand;
 use crate::modules::draw::inquiry::calc_pick::{CalcPickCommand, PickKind};
 use crate::ui::dock::PanelId;
@@ -99,37 +100,41 @@ fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
     ]
 }
 
-/// The drawing's system variables `getvar` can read, as of now.
-pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
+/// The drawing's system variable `name` (lowercase), as of now, if `getvar`
+/// can read it. Only what is asked for is worked out: the extents measure the
+/// whole model, which no other variable may wait for.
+pub(super) fn sysvar(tab: &DocumentTab, name: &str) -> Option<SysVar> {
     let h = &tab.scene.session.document.header;
-    let n = |v: f64| SysVar::Number(v);
-    let i = |v: i16| SysVar::Number(f64::from(v));
-    let mut map: HashMap<&'static str, SysVar> = HEADER_NUMBERS
-        .into_iter()
-        .zip(header_numbers(h).map(n))
-        .collect();
-    map.extend([
-        (
-            "matchmode",
-            n(f64::from(crate::entities::match_props::match_mode())),
-        ),
-        ("clayer", SysVar::Text),
-        ("ctextstyle", SysVar::Text),
-        ("celtype", SysVar::Text),
-    ]);
-    map.insert("cvport", i(tab.scene.current_viewport_number()));
-    let base = h.model_space_insertion_base;
-    map.insert("insbase", SysVar::Point(DVec3::new(base.x, base.y, base.z)));
-    let (lo, hi) = (h.model_space_limits_min, h.model_space_limits_max);
-    map.insert("limmin", SysVar::Point(DVec3::new(lo.x, lo.y, 0.0)));
-    map.insert("limmax", SysVar::Point(DVec3::new(hi.x, hi.y, 0.0)));
-    // A getvar is an explicit read: measure as of this edit, not the last frame
-    // (the windowless host draws none).
-    if let Some((min, max)) = tab.scene.model_space_extents_exact() {
-        map.insert("extmin", SysVar::Point(min.as_dvec3()));
-        map.insert("extmax", SysVar::Point(max.as_dvec3()));
+    if let Some(index) = HEADER_NUMBERS.iter().position(|known| *known == name) {
+        return Some(SysVar::Number(header_numbers(h)[index]));
     }
-    SysVars(Arc::new(move |name: &str| map.get(name).copied()))
+    Some(match name {
+        "matchmode" => SysVar::Number(f64::from(crate::entities::match_props::match_mode())),
+        "clayer" | "ctextstyle" | "celtype" => SysVar::Text,
+        "cvport" => SysVar::Number(f64::from(tab.scene.current_viewport_number())),
+        "insbase" => {
+            let base = h.model_space_insertion_base;
+            SysVar::Point(DVec3::new(base.x, base.y, base.z))
+        }
+        "limmin" => {
+            let min = h.model_space_limits_min;
+            SysVar::Point(DVec3::new(min.x, min.y, 0.0))
+        }
+        "limmax" => {
+            let max = h.model_space_limits_max;
+            SysVar::Point(DVec3::new(max.x, max.y, 0.0))
+        }
+        // A getvar is an explicit read: measure as of this edit, not the last
+        // frame (the windowless host draws none).
+        "extmin" => SysVar::Point(tab.scene.model_space_extents_exact()?.0.as_dvec3()),
+        "extmax" => SysVar::Point(tab.scene.model_space_extents_exact()?.1.as_dvec3()),
+        _ => return None,
+    })
+}
+
+/// [`sysvar`] as the calculator's reader of `tab`.
+pub(super) fn sysvars(tab: &DocumentTab) -> SysVars<'_> {
+    SysVars(Rc::new(move |name: &str| sysvar(tab, name)))
 }
 
 /// What the typed-entry reader's `$name`, `ans` and `getvar(...)` read:
@@ -250,8 +255,8 @@ impl OpenCADStudio {
             return;
         }
         // Variables and `ans` only: the system variables come from `numbers`,
-        // and QuickCalc's own map measures the drawing's extents, work an
-        // update must not do.
+        // and a variable that reads the drawing's extents would measure the
+        // model, work an update must not do.
         let ctx = self.palettes.quick_calc.context(base_unit(tab), None);
         let number = |value: &crate::calc::Value| match value {
             crate::calc::Value::Number(n) => Some(*n),
@@ -269,11 +274,6 @@ impl OpenCADStudio {
             numbers,
         })));
         LOOKUPS_BUILT_FROM.set(Some(key));
-    }
-
-    fn quick_calc_context(&self) -> CalcContext {
-        let tab = &self.tabs[self.active_tab];
-        self.palettes.quick_calc.context(base_unit(tab), Some(sysvars(tab)))
     }
 
     /// QUICKCALC / QC: show the pallet (docked on the right the first time)
@@ -331,8 +331,14 @@ impl OpenCADStudio {
         use crate::ui::window::quick_calc::{QuickCalcEffect as Effect, QuickCalcPalette};
         // Only the messages that evaluate the input build the context: every
         // variable and the drawing's system variables, waste for a keystroke.
-        let ctx = QuickCalcPalette::needs_context(&msg).then(|| self.quick_calc_context());
-        match self.palettes.quick_calc.update(msg, ctx.as_ref()) {
+        let effect = {
+            let tab = &self.tabs[self.active_tab];
+            let quick_calc = &mut self.palettes.quick_calc;
+            let ctx = QuickCalcPalette::needs_context(&msg)
+                .then(|| quick_calc.context(base_unit(tab), Some(sysvars(tab))));
+            quick_calc.update(msg, ctx.as_ref())
+        };
+        match effect {
             Effect::None => Task::none(),
             Effect::FocusInput => focus_input(),
             Effect::CursorToEnd => {
@@ -373,9 +379,6 @@ impl OpenCADStudio {
     fn on_quick_calc_variable(&mut self, msg: VarMsg) -> Task<Message> {
         let tab = &self.tabs[self.active_tab];
         let base = base_unit(tab);
-        // Only New and Save evaluate; the snapshot of the drawing's system
-        // variables is built for them alone.
-        let sys = matches!(msg, VarMsg::New | VarMsg::Form(FormMsg::Save)).then(|| sysvars(tab));
         let qc = &mut self.palettes.quick_calc;
         let insert = |qc: &mut crate::ui::window::quick_calc::QuickCalcPalette, name: &str| {
             qc.append(&format!("${name}"));
@@ -384,7 +387,7 @@ impl OpenCADStudio {
         };
         match msg {
             VarMsg::New => {
-                let ctx = qc.context(base, sys);
+                let ctx = qc.context(base, Some(sysvars(tab)));
                 let value = match qc.preview(&ctx) {
                     crate::ui::window::quick_calc::Preview::Ok(value) => Some(value),
                     _ => None,
@@ -420,7 +423,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             VarMsg::Form(FormMsg::Save) => {
-                if qc.save_form(base, sys).is_some() {
+                if qc.save_form(base, Some(sysvars(tab))).is_some() {
                     self.save_quick_calc_settings();
                 }
                 Task::none()
@@ -458,8 +461,10 @@ impl OpenCADStudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::plugin_host::HostSession;
     use crate::calc::Value;
     use crate::ui::window::quick_calc::{Flyout, KeypadMode, MemoryOp};
+    use ocs_plugin_api::host::HostSettingValue;
 
     /// A millimetre drawing with the pallet open.
     fn app() -> OpenCADStudio {
@@ -556,6 +561,50 @@ mod tests {
         enter(&mut app, "getvar(insunits) + getvar(luprec)");
         let expected = 4.0 + f64::from(app.tabs[i].scene.session.document.header.linear_unit_precision);
         assert_eq!(app.palettes.quick_calc.ans, Some(Value::Number(expected)));
+    }
+
+    #[test]
+    fn only_the_extents_measure_the_model() {
+        let mut app = app();
+        let i = app.active_tab;
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(1.0, 2.0, 3.0),
+            document::types::Vector3::new(10.0, 20.0, 30.0),
+        );
+        // Added without a frame, as when a drawing has just been opened.
+        let line = app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+        let measured = |app: &OpenCADStudio| app.tabs[i].scene.has_resident_tess_memo(line);
+
+        for name in HEADER_NUMBERS
+            .into_iter()
+            .chain(["matchmode", "cvport", "insbase", "limmin", "limmax"])
+        {
+            let read = HostSession::new(&mut app, i).system_variable(name);
+            assert!(read.is_some(), "{name}");
+        }
+        assert_eq!(
+            HostSession::new(&mut app, i).system_variable("INSUNITS"),
+            Some(HostSettingValue::Number(4.0))
+        );
+        // CAL keeps its variables from one line to the next.
+        let _ = app.dispatch_command("CAL $a = getvar(insunits) + 1");
+        let _ = app.dispatch_command("CAL $a * ans");
+        let last = &app.command_line.history.last().unwrap().text;
+        assert!(last.ends_with("= 25"), "{last}");
+        enter(&mut app, "getvar(insunits)");
+        assert_eq!(app.palettes.quick_calc.ans, Some(Value::Number(4.0)));
+        assert!(!measured(&app), "no extents were asked for");
+
+        enter(&mut app, "getvar(extmax) - getvar(extmin)");
+        assert_eq!(
+            app.palettes.quick_calc.ans,
+            Some(Value::Point(DVec3::new(9.0, 18.0, 27.0)))
+        );
+        assert_eq!(
+            HostSession::new(&mut app, i).system_variable("EXTMAX"),
+            Some(HostSettingValue::Text("10,20,30".into()))
+        );
+        assert!(measured(&app));
     }
 
     #[test]

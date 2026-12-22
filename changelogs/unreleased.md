@@ -49,3 +49,7 @@ SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a 
 ## Updates and loading
 
 Install Update downloads in the background: the window stays usable, the notice shows a progress bar and the result, and the status bar carries the percentage once the notice is closed. A new release is offered two hours after it is published instead of one. The web app's loading screen shows how much of the program has arrived, also for returning visitors after an update.
+
+## System variables
+
+Reading one system variable no longer measures the whole drawing. The first `getvar`, `CAL` line, QuickCalc entry or plugin read after opening a drawing used to tessellate every object for EXTMIN and EXTMAX, whichever variable was asked for. Now only those two do.

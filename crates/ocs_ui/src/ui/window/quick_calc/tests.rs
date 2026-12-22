@@ -1,6 +1,6 @@
 use super::*;
 
-fn ctx(p: &QuickCalcPalette) -> CalcContext {
+fn ctx(p: &QuickCalcPalette) -> CalcContext<'static> {
     p.context(1.0, None)
 }
 

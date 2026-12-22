@@ -125,21 +125,21 @@ impl QuickCalcPalette {
 
     /// The evaluation context with every variable defined, and the error of
     /// each function that can't be calculated.
-    pub fn context_and_errors(
+    pub fn context_and_errors<'v>(
         &self,
         base_unit: f64,
-        sysvars: Option<SysVars>,
-    ) -> (CalcContext, HashMap<String, CalcError>) {
+        sysvars: Option<SysVars<'v>>,
+    ) -> (CalcContext<'v>, HashMap<String, CalcError>) {
         self.context_without(None, base_unit, sysvars)
     }
 
     /// The context with every variable but `skip` (the one being edited).
-    fn context_without(
+    fn context_without<'v>(
         &self,
         skip: Option<&str>,
         base_unit: f64,
-        sysvars: Option<SysVars>,
-    ) -> (CalcContext, HashMap<String, CalcError>) {
+        sysvars: Option<SysVars<'v>>,
+    ) -> (CalcContext<'v>, HashMap<String, CalcError>) {
         let mut ctx = CalcContext::new(self.mode, base_unit);
         ctx.sysvars = sysvars;
         let definitions = self

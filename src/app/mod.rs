@@ -1097,7 +1097,7 @@ pub(crate) struct Palettes {
     pub(crate) assistant: crate::ui::window::assistant::AssistantPalette,
     // ── CAL ───────────────────────────────────────────────────────────────
     /// Variables and `ans` kept between CAL evaluations for this session.
-    cal_context: calc::CalcContext,
+    cal_context: calc::CalcContext<'static>,
 }
 
 

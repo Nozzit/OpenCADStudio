@@ -2497,9 +2497,15 @@ fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
         );
     } else {
-        app.palettes.cal_context.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
-        app.palettes.cal_context.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
-        match crate::calc::evaluate(expr, &mut app.palettes.cal_context) {
+        // The variables and `ans` stay for the next CAL; the reader borrows the
+        // drawing for this one.
+        let mut ctx = std::mem::take(&mut app.palettes.cal_context);
+        ctx.base_unit = crate::app::quick_calc::base_unit(&app.tabs[i]);
+        ctx.sysvars = Some(crate::app::quick_calc::sysvars(&app.tabs[i]));
+        let result = crate::calc::evaluate(expr, &mut ctx);
+        app.palettes.cal_context.vars = ctx.vars;
+        app.palettes.cal_context.ans = ctx.ans;
+        match result {
             Ok(v) => {
                 let v = v.display();
                 app.command_line.push_output(crate::tf!("= {v}").as_ref())
