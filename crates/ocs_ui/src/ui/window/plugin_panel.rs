@@ -144,24 +144,34 @@ const FIELD_ROOM: f32 = 2.0;
 
 impl PluginPanelState {
     /// The `view` of `control` in the stack `controls`: a heading stands
-    /// clear of what it follows.
+    /// clear of what it follows, unless the plugin left a blank line there.
     fn in_stack<'a>(
         &self,
         controls: &[DialogControl],
         control: &DialogControl,
         view: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        let is_first = self.first_shown(controls).is_some_and(|first| std::ptr::eq(first, control));
-        if is_first || !self.opens_with_heading(control) {
+        let above = self
+            .shown(controls)
+            .take_while(|shown| !std::ptr::eq(*shown, control))
+            .last();
+        if above.is_none_or(is_blank_line) || !self.opens_with_heading(control) {
             return view;
         }
         container(view).padding(Padding::ZERO.top(HEADING_ROOM)).into()
     }
 
-    fn first_shown<'a>(&self, controls: &'a [DialogControl]) -> Option<&'a DialogControl> {
+    fn shown<'a>(
+        &'a self,
+        controls: &'a [DialogControl],
+    ) -> impl Iterator<Item = &'a DialogControl> + 'a {
         controls
             .iter()
-            .find(|control| !control.id().is_some_and(|id| self.hidden_controls.contains(id)))
+            .filter(|control| !control.id().is_some_and(|id| self.hidden_controls.contains(id)))
+    }
+
+    fn first_shown<'a>(&'a self, controls: &'a [DialogControl]) -> Option<&'a DialogControl> {
+        self.shown(controls).next()
     }
 
     fn opens_with_heading(&self, control: &DialogControl) -> bool {
@@ -1563,7 +1573,9 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let act = action.clone();
-                let mut label_txt = text(label).size(ui_text::UI).line_height(ui_text::line());
+                let mut label_txt = kit::one_line(text(label))
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line());
                 if let Some(h) = align_h {
                     match h {
                         HorizontalAlign::Left => {
@@ -2246,6 +2258,10 @@ fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::St
         style.border.color = iced::Color::TRANSPARENT;
     }
     style
+}
+
+fn is_blank_line(control: &DialogControl) -> bool {
+    matches!(control, DialogControl::StyledText { text, .. } if text.trim().is_empty())
 }
 
 /// The field groups in `controls`, at any depth, and whether each starts
