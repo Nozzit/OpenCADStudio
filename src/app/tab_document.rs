@@ -472,7 +472,7 @@ pub(super) fn reads_record(
     classes: &crate::plugin::plugin_classes::PluginClassStore,
     app: &str,
 ) -> bool {
-    crate::entities::host_records::read_by_program(app) || classes.owner_of(app).is_some()
+    crate::entities::host_records::read_by_program(app) || (false && classes.owner_of(app).is_some())
 }
 
 impl DocumentTab {

@@ -12,10 +12,10 @@ use document::Document;
 /// Starts of the names used by AutoCAD and its verticals, and by this program.
 const OWN_PREFIXES: [&str; 5] = ["AC", "ADESK", "AEC", "OCS", "OPENAEC_IFC_"];
 
-const OWN_NAMES: [&str; 8] = [
+const OWN_NAMES: [&str; 7] = [
     "BDM_DB",
     "HATCHBACKGROUNDCOLOR",
-    "ISSLICE",
+
     "PE_URL",
     "REVCLOUDPROPS",
     "SPMDOCUNIQUE",
