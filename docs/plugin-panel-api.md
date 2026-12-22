@@ -39,7 +39,8 @@ Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
   to every loaded plugin:
   - `change` for text/number/checkbox/choice/color/file edits (live, per
     keystroke for text);
-  - `click` for buttons **without** an `action` string;
+  - `click` for buttons **without** an `action` string and for list rows;
+  - `button` for the button of a list row;
   - built-in keywords (`close`/`hide`, `clear`, `reset`) are consumed by the
     host before reaching plugins.
 - `on_notification` carries **no host reference**: plugins TRACK control
@@ -49,6 +50,49 @@ Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
   control drafts in an open panel (or modal dialog state). Engine-side it is
   an idempotent UI draft write — records and geometry never change
   implicitly.
+
+## List rows (API v87)
+
+A `ListRow` is a flat row of a list, drawn as the host's own palettes draw
+theirs. Put rows under one another and they touch, so they read as one list.
+
+```rust
+use ocs_plugin_api::dialog::{DialogControl, RowMark, TextStyle};
+
+let row = DialogControl::ListRow {
+    id: "buildings".into(),
+    title: "Buildings".into(),
+    detail: Some("City register, today".into()),
+    detail_style: TextStyle::Muted,
+    mark: Some(RowMark::Eye(true)),
+    fold: Some(false),
+    note: Some("1,071".into()),
+    button: Some("Update".into()),
+};
+```
+
+Every part but the title is optional. The plugin hears a `PanelAction` with
+the row's id:
+
+| Pressed | `action` | `value` |
+|---|---|---|
+| The row or its fold arrow | `click` | none |
+| The mark | `change` (`toggle` in a dialog, as a check box) | `Bool` |
+| The button | `button` | none |
+
+- The mark is the row's value: `panel_snapshot` reports it as a `Bool`, and
+  a `Bool` update sets it.
+- The row does not fold anything itself. On a `click`, register the panel
+  again with `fold: Some(true)` and the controls that belong under the row
+  after it.
+- A title or note without room is cut with "…" and shown whole in a
+  tooltip. The detail wraps, so it can carry a message; give it
+  `TextStyle::Success` or `TextStyle::Danger` for a state.
+- A row in `disabled` is greyed and reports nothing.
+- Automation: `panel_action` with `click`, `button`, or `change` and a
+  boolean.
+
+Declare API v87 or later when sending a `ListRow`.
 
 ## Icons
 

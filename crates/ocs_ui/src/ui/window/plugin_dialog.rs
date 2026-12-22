@@ -19,6 +19,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 mod controls;
 mod form_view;
 mod host_pickers;
+mod list_row;
 mod popup;
 mod search_choice;
 mod sketch;
@@ -27,6 +28,7 @@ mod tabs;
 mod text_area;
 mod tooltips;
 
+pub(crate) use list_row::{list_row, stacked};
 pub(crate) use popup::popup;
 pub use popup::popup_ids;
 pub(crate) use tabs::tab_style;
@@ -146,6 +148,11 @@ impl PluginDialogState {
                 }
                 DialogControl::Checkbox { id, default, .. } => {
                     bool_values.insert(id.clone(), *default);
+                }
+                DialogControl::ListRow { id, mark, .. } => {
+                    if let Some(mark) = mark {
+                        bool_values.insert(id.clone(), mark.is_on());
+                    }
                 }
                 DialogControl::Choice {
                     id, default_index, ..
@@ -435,6 +442,10 @@ impl PluginDialogState {
             }
             DialogControl::Checkbox { id, default, .. } => {
                 let val = self.bool_values.get(id).copied().unwrap_or(*default);
+                Some((id.clone(), DialogValue::Bool(val)))
+            }
+            DialogControl::ListRow { id, mark, .. } => {
+                let val = self.bool_values.get(id).copied().unwrap_or(mark.as_ref()?.is_on());
                 Some((id.clone(), DialogValue::Bool(val)))
             }
             DialogControl::Choice {
@@ -839,6 +850,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod host_pickers_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod list_row_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

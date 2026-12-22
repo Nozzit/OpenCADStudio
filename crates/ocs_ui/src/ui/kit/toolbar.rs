@@ -127,16 +127,31 @@ pub fn text_button<'a>(
     message: Option<Message>,
     primary: bool,
 ) -> Element<'a, Message> {
+    text_button_of_height(caption.into(), message, primary, km::TOOL_H)
+}
+
+/// A [`text_button`] at the end of a list row: as high as the row's text
+/// line, so the buttons of rows under one another do not touch.
+pub fn row_button<'a>(caption: impl Into<String>, message: Option<Message>) -> Element<'a, Message> {
+    text_button_of_height(caption.into(), message, false, km::ROW_H)
+}
+
+fn text_button_of_height<'a>(
+    caption: String,
+    message: Option<Message>,
+    primary: bool,
+    height: f32,
+) -> Element<'a, Message> {
     button(
         container(
-            iced::widget::text(caption.into())
+            iced::widget::text(caption)
                 .size(crate::ui::style::text::UI)
                 .line_height(crate::ui::style::text::line()),
         )
         .center_y(Length::Fill),
     )
     .on_press_maybe(message)
-    .height(Length::Fixed(km::TOOL_H))
+    .height(Length::Fixed(height))
     .padding([0.0, km::MENU_PAD_X])
     .style(text_button_style(primary))
     .into()
