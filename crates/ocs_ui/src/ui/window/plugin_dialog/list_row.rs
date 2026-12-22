@@ -1,13 +1,13 @@
 //! A plugin's flat list row (API v87), in a dialog and in both dock panel
 //! styles.
 
-use iced::widget::{column, container, mouse_area, text};
-use iced::{Element, Length};
+use iced::widget::{button, column, container, mouse_area, text};
+use iced::{Element, Length, Theme};
 use ocs_plugin_api::dialog::RowMark;
 
 use super::*;
 use crate::ui::{icons, kit};
-use crate::ui::style::{kit_metrics as km, text as ui_text};
+use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 
 /// The parts of a list row that report a press.
 enum Part {
@@ -79,14 +79,30 @@ pub(crate) fn list_row<'a>(
             text(detail).size(ui_text::UI).line_height(ui_text::line()),
             *detail_style,
         ));
+    } else {
+        row = row.line_h(km::TOOL_H);
     }
     if let Some(caption) = button {
-        row = row.button(caption, message(Part::Button));
+        let button = kit::row_button(caption, message(Part::Button));
+        row = row.button(match panel {
+            Some(_) => button,
+            None => button.style(dialog_row_button_style),
+        });
     }
     if let Some(click) = message(Part::Row) {
         row = row.on_press(click);
     }
     row.view()
+}
+
+/// A row's button in a dialog, in the colours of the dialog's own buttons:
+/// the palettes' button is nearly white, as a light dialog is.
+fn dialog_row_button_style(theme: &Theme, status: button::Status) -> button::Style {
+    let mut style = button_style(false)(theme, status);
+    if status == button::Status::Disabled {
+        style.text_color = chrome::muted(theme);
+    }
+    style
 }
 
 /// The mark of a row, `on` or not, in the kit's square cell of a toggle: a
