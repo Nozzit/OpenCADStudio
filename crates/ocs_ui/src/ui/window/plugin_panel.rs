@@ -1872,7 +1872,7 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     if label.is_empty() {
         return container(value).width(Fill).into();
     }
-    kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
+    kit::shrinking_row_view(kit::name_text(label.to_string()), value.into())
 }
 
 /// A text field as a [`grid_row`]. Without a label it stands alone (a search
