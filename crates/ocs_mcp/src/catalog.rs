@@ -318,6 +318,8 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `plot_printer`, `plot_commit`, `context_menu_customize` and the `pointer_*` events.
 /// `ocs_capture` and `ocs_render` gained optional `output_path` to write rendered PNGs directly to disk.
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
+/// `panel_action` presses a list row and, with `button`, the button of one;
+/// `submit` presses Enter in a text field.
 #[cfg(test)]
 pub(crate) const TOOL_SCHEMA_DIGEST: &str = "7c31361319ae0d68971e869f7e2cba2575e43f92d283f77451de90cd7baf4183";
 

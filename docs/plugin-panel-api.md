@@ -51,6 +51,10 @@ Evidence: the `firetest-ocsgui` skill (native MCP bridge firetest,
   to every loaded plugin:
   - `change` for text/number/checkbox/choice/color/file edits (live, per
     keystroke for text);
+  - `submit` for Enter in a one-line text, number, date or path field (API
+    v88), with the field's text; every key before it has already arrived as a
+    `change`. Only plugins that declare v88 or later receive it. A text area
+    keeps Enter for a new line;
   - `click` for buttons **without** an `action` string and for list rows;
   - `button` for the button of a list row;
   - built-in keywords (`close`/`hide`, `clear`, `reset`) are consumed by the
