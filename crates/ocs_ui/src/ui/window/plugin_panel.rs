@@ -954,7 +954,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -976,7 +976,7 @@ impl PluginPanelState {
                 let cid = id.clone();
                 grid_row(
                     label,
-                    grid_field(current, self.hint(id), is_disabled, move |val| {
+                    grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
@@ -995,7 +995,8 @@ impl PluginPanelState {
                 if !is_disabled {
                     input = input.on_input(move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    });
+                    })
+                    .on_submit(submit(&panel_id, id));
                 }
                 grid_row(label, input)
             }
@@ -1127,7 +1128,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1797,12 +1798,18 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
     kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
 }
 
+/// The message Enter in the text field `id` of the panel `panel_id` sends.
+pub(crate) fn submit(panel_id: &str, id: &str) -> Message {
+    Message::PluginPanel(PluginPanelMsg::Submit(panel_id.to_string(), id.to_string()))
+}
+
 /// A text field filling a grid value cell, showing `hint` while empty;
-/// read-only, and muted, while `disabled`.
+/// Enter sends `on_submit`. Read-only, and muted, while `disabled`.
 fn grid_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
+    on_submit: Message,
     on_input: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
     let mut input = text_input(hint, current)
@@ -1812,7 +1819,7 @@ fn grid_field<'a>(
         .style(grid_field_style)
         .width(Fill);
     if !disabled {
-        input = input.on_input(on_input);
+        input = input.on_input(on_input).on_submit(on_submit);
     }
     input.into()
 }
@@ -2170,6 +2177,8 @@ pub enum PluginPanelMsg {
     // ── Plugin dock panels ─────────────────────────────────────────────────
     ButtonClick(String, String, Option<String>),
     TextChange(String, String, String),
+    /// Enter in a text field of a panel (API v88): panel, control.
+    Submit(String, String),
     BoolToggle(String, String, bool),
     /// The button of a list row (API v87): panel, row.
     RowButton(String, String),
@@ -2282,6 +2291,10 @@ mod tooltips;
 #[cfg(test)]
 mod tests;
 
+/// The action Enter in a panel's text field sends (API v88), named like a
+/// dialog's Enter.
+pub const SUBMIT: &str = "submit";
+
 /// What a panel edit tells the plugin that owns the panel.
 pub struct PanelEvent {
     pub panel: String,
@@ -2311,6 +2324,15 @@ pub fn edit_panels(
                 panel.text_values.insert(control_id.clone(), val.clone());
             }
             event(panel_id, control_id, "change", Some(DialogValue::Text(val)))
+        }
+        PluginPanelMsg::Submit(panel_id, control_id) => {
+            // The keys before it went out as `change` one by one.
+            let value = panels.get(&panel_id).and_then(|panel| {
+                let text = panel.text_values.get(&control_id).cloned().map(DialogValue::Text);
+                let path = || panel.file_values.get(&control_id).cloned().map(DialogValue::FilePath);
+                text.or_else(path)
+            });
+            event(panel_id, control_id, SUBMIT, value)
         }
         PluginPanelMsg::BoolToggle(panel_id, control_id, checked) => {
             if let Some(panel) = panels.get_mut(&panel_id) {

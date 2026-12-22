@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::Message;
 use crate::ui::window::plugin_panel::PluginPanelMsg;
 use crate::ui::messages::PanelsMsg;
 
@@ -637,4 +638,48 @@ fn a_dialog_shown_after_a_prompt_opens() {
     assert!(!app.dialog_open(crate::app::ModalKind::PluginDialog));
     assert!(app.tabs[0].active_cmd.is_some());
     assert_eq!(asked(&app, "Base point"), 1);
+}
+
+/// Enter in a panel's text field sends the plugin `submit` with the text,
+/// after the `change` of every key, and stays in the field: nothing else in
+/// the program takes the key.
+#[test]
+fn enter_in_a_panel_field_submits_its_text() {
+    use iced::event::Status;
+    use iced::keyboard::key::Named;
+
+    let _one = crate::headless_ui_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    // The field is beside its label in a palette and under it in a form.
+    for (style, below) in [
+        (ocs_plugin_api::dialog::PanelStyle::Palette, 0.0),
+        (ocs_plugin_api::dialog::PanelStyle::Form, 20.0),
+    ] {
+        let panel = api16_text_panel().with_style(style);
+        assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
+        let view = app.plugin_panels["panel"].view(1, 300.0, Default::default());
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            (300.0, 400.0),
+            view,
+        );
+        let label = ui.find("Length").expect("the field's label").bounds();
+        ui.point_at(iced::Point::new(250.0, label.center_y() + below));
+        ui.simulate(iced_test::simulator::click());
+        assert_eq!(ui.typewrite("2"), Status::Captured, "{style:?}");
+        assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?}");
+        let messages: Vec<Message> = ui.into_messages().collect();
+        crate::plugin::v4_support::take_test_dispatch_log();
+        for message in messages {
+            let _ = app.update(message);
+        }
+        let mut heard = crate::plugin::v4_support::take_test_dispatch_log();
+        heard.retain(|notification| notification.starts_with("PanelAction"));
+        assert_eq!(
+            heard,
+            ["PanelAction(panel.length, change)", "PanelAction(panel.length, submit)"],
+            "{style:?}"
+        );
+    }
 }
