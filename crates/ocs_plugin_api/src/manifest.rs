@@ -477,6 +477,11 @@
 /// of, behind, above or under others, as the draw order command does. A v80
 /// host cannot decode it, so a plugin that sends it declares v81.
 ///
+/// v84 appends `DialogControl::Sized` (wire tag 31) with `ControlWidth`: a
+/// column of controls at a fixed width or a share of the width its row has
+/// left (#5418). A v83 host cannot decode it, so a plugin that sends it
+/// declares v84.
+///
 /// v86 appends `PluginRequest::SetSelectionProperties` (request tag 81) with
 /// the `HostApi` default `set_selection_properties` and the types
 /// `PropertySection` and `PropertyRow`: a plugin shows rows of its own in the
