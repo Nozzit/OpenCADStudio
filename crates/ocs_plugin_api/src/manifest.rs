@@ -501,7 +501,12 @@
 /// Properties palette for the selected objects, without storing them in the
 /// drawing. A v85 host cannot decode it, so a plugin that sends it declares
 /// v86.
-pub const API_VERSION: u32 = 86;
+///
+/// v87 appends `DialogControl::ListRow` (wire tag 32) with `RowMark`: a flat
+/// row of a list with an optional second line, mark, fold arrow, note,
+/// button and indent, reporting `"click"`, `"change"` and `"button"`. A v86
+/// host cannot decode it, so a plugin that sends it declares v87.
+pub const API_VERSION: u32 = 87;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the
