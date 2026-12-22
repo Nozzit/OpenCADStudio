@@ -580,6 +580,43 @@ fn reregistering_a_changed_panel_keeps_it_open() {
     );
 }
 
+/// A panel registered again keeps its groups folded as the user left them,
+/// except a group whose fold the plugin itself changed.
+#[test]
+fn reregistering_a_changed_panel_keeps_its_folds() {
+    use crate::app::Message;
+    use ocs_plugin_api::dialog::{DialogControl, PanelDef};
+    let group = |id: &str, collapsed| DialogControl::Fields {
+        id: id.to_string(),
+        title: Some(id.to_string()),
+        controls: Vec::new(),
+        collapsed,
+    };
+    let panel = |title: &str, groups| PanelDef::new("folds", title).with_control(DialogControl::column(groups));
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let before = vec![group("closed", false), group("opened", true), group("plugin", false)];
+    assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel("One", before)));
+    for id in ["closed", "opened"] {
+        let _ = app.update(Message::PluginPanel(PluginPanelMsg::SectionToggle(
+            "folds".to_string(),
+            id.to_string(),
+        )));
+    }
+
+    let after = vec![
+        group("closed", false),
+        group("opened", true),
+        group("plugin", true),
+        group("new", false),
+    ];
+    assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel("Two", after)));
+
+    let mut folded: Vec<_> = app.plugin_panels["folds"].collapsed_sections.iter().cloned().collect();
+    folded.sort_unstable();
+    assert_eq!(folded, ["closed", "plugin"]);
+}
+
 /// Asks for a text, then shows a dialog, then asks for a point.
 #[derive(Default)]
 struct AsksThenShowsDialog {

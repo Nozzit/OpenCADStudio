@@ -11,7 +11,7 @@ use iced::widget::{
 use iced::{Element, Fill, Length, Padding, Theme};
 use ocs_plugin_api::dialog::{
     ButtonStyle, DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle,
-    VerticalAlign,
+    TextStyle, VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -131,7 +131,76 @@ pub struct HostTableViewState {
     pub expanded: HashSet<String>,
 }
 
+/// The room inside the edge of a field group without a title.
+const GROUP_INSET: f32 = km::GRID_INSET_L;
+
+/// The room a heading takes above it, on top of the gap between controls:
+/// the eye then sees about twice the room above it that is under it.
+const HEADING_ROOM: f32 = km::ROW_H;
+
+/// The room above and under a field without a label, on top of the gap
+/// between controls.
+const FIELD_ROOM: f32 = 2.0;
+
 impl PluginPanelState {
+    /// The `view` of `control` in the stack `controls`: a heading stands
+    /// clear of what it follows, unless the plugin left a blank line there.
+    fn in_stack<'a>(
+        &self,
+        controls: &[DialogControl],
+        control: &DialogControl,
+        view: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let above = self
+            .shown(controls)
+            .take_while(|shown| !std::ptr::eq(*shown, control))
+            .last();
+        if above.is_none_or(is_blank_line) || !self.opens_with_heading(control) {
+            return view;
+        }
+        container(view).padding(Padding::ZERO.top(HEADING_ROOM)).into()
+    }
+
+    fn shown<'a>(
+        &'a self,
+        controls: &'a [DialogControl],
+    ) -> impl Iterator<Item = &'a DialogControl> + 'a {
+        controls
+            .iter()
+            .filter(|control| !control.id().is_some_and(|id| self.hidden_controls.contains(id)))
+    }
+
+    fn first_shown<'a>(&'a self, controls: &'a [DialogControl]) -> Option<&'a DialogControl> {
+        self.shown(controls).next()
+    }
+
+    fn opens_with_heading(&self, control: &DialogControl) -> bool {
+        match control {
+            DialogControl::StyledText { style, .. } => *style == TextStyle::Heading,
+            DialogControl::Column { controls, .. } | DialogControl::Sized { controls, .. } => self
+                .first_shown(controls)
+                .is_some_and(|first| self.opens_with_heading(first)),
+            _ => false,
+        }
+    }
+
+    /// Fold the groups as the user left them in `before`, the state this
+    /// panel had until it was registered again. A group the plugin now
+    /// declares folded where it was open, or the reverse, follows the plugin.
+    pub fn keep_folds(&mut self, before: &Self) {
+        let declared_before = fold_defaults(&before.def.controls);
+        for (id, folded) in fold_defaults(&self.def.controls) {
+            if declared_before.get(id) != Some(&folded) {
+                continue;
+            }
+            if before.collapsed_sections.contains(id) {
+                self.collapsed_sections.insert(id.to_owned());
+            } else {
+                self.collapsed_sections.remove(id);
+            }
+        }
+    }
+
     /// The hint the empty text-entry control `id` shows; empty when none.
     fn hint(&self, id: &str) -> &str {
         self.def.placeholders.get(id).map_or("", String::as_str)
@@ -905,7 +974,8 @@ impl PluginPanelState {
             {
                 continue;
             }
-            body_col = body_col.push(self.view_control_inner(control, false));
+            let view = self.view_control_inner(control, false);
+            body_col = body_col.push(self.in_stack(&self.def.controls, control, view));
         }
         if !self.cell_errors.is_empty() || !self.kpis.is_empty() {
             body_col = body_col.push(host_edit_fields_view(&self.cell_errors, &self.kpis));
@@ -944,7 +1014,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = panel_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -964,9 +1034,9 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                grid_row(
+                field_row(
                     label,
-                    grid_field(current, self.hint(id), is_disabled, move |val| {
+                    panel_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                     }),
                 )
@@ -975,19 +1045,13 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let mut input = text_input(self.hint(id), current)
-                    .secure(true)
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .padding(kit::FIELD_PAD)
-                    .style(grid_field_style)
-                    .width(Fill);
-                if !is_disabled {
-                    input = input.on_input(move |val| {
+                field_row(
+                    label,
+                    panel_field(current, self.hint(id), is_disabled, move |val| {
                         Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    });
-                }
-                grid_row(label, input)
+                    })
+                    .secure(true),
+                )
             }
             DialogControl::Slider {
                 id,
@@ -1117,7 +1181,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = panel_field(current, self.hint(id), is_disabled, move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1230,7 +1294,14 @@ impl PluginPanelState {
                 text: msg,
                 style,
                 align_h,
-            } => styled_text(msg, *style, *align_h),
+            } => {
+                let shown = if *style == TextStyle::Heading {
+                    text(msg).size(ui_text::UI_TITLE).line_height(ui_text::large_line())
+                } else {
+                    text(msg).size(ui_text::UI).line_height(ui_text::line())
+                };
+                styled_text(shown, *style, *align_h)
+            }
             DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
             DialogControl::ImageButton {
                 id,
@@ -1425,7 +1496,8 @@ impl PluginPanelState {
                     if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
                         continue;
                     }
-                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                    let view = self.view_control_inner(c, is_disabled);
+                    col_el = col_el.push(self.in_stack(controls, c, view));
                 }
                 col_el.width(sized_width(*width)).into()
             }
@@ -1451,7 +1523,8 @@ impl PluginPanelState {
                     if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
                         continue;
                     }
-                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
+                    let view = self.view_control_inner(c, is_disabled);
+                    col_el = col_el.push(self.in_stack(controls, c, view));
                 }
                 match align_v {
                     Some(VerticalAlign::Top) => container(col_el)
@@ -1496,7 +1569,9 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let act = action.clone();
-                let mut label_txt = text(label).size(ui_text::UI).line_height(ui_text::line());
+                let mut label_txt = kit::one_line(text(label))
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line());
                 if let Some(h) = align_h {
                     match h {
                         HorizontalAlign::Left => {
@@ -1556,10 +1631,26 @@ impl PluginPanelState {
                         if c.id().is_some_and(|cid| self.hidden_controls.contains(cid)) {
                             continue;
                         }
-                        group_col = group_col.push(self.view_field_item(c, is_disabled));
+                        let view = self.view_field_item(c, is_disabled);
+                        group_col = group_col.push(self.in_stack(controls, c, view));
                     }
                 }
-                group_col.into()
+                let is_empty = is_collapsed || self.first_shown(controls).is_none();
+                if title.is_some() || is_empty {
+                    return group_col.into();
+                }
+                container(group_col)
+                    .padding(GROUP_INSET + km::line())
+                    .width(Fill)
+                    .style(|theme: &Theme| container::Style {
+                        border: iced::Border {
+                            color: chrome::surface_raised(theme),
+                            width: km::line(),
+                            radius: 0.0.into(),
+                        },
+                        ..Default::default()
+                    })
+                    .into()
             }
             DialogControl::Table {
                 id,
@@ -1784,19 +1875,34 @@ impl PluginPanelState {
 // ── Kit mapping ──────────────────────────────────────────────────────────────
 
 /// A control as a row of the Properties grid: `label` in the name cell,
-/// `value` in the value cell.
+/// `value` in the value cell. Without a label, `value` over the full width.
 fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
+    if label.is_empty() {
+        return container(value).width(Fill).into();
+    }
+    kit::shrinking_row_view(kit::name_text(label.to_string()), value.into())
+}
+
+/// A text field as a [`grid_row`]. Without a label it stands alone (a search
+/// field), so it is drawn as a box one toolbar row high.
+fn field_row<'a>(label: &str, field: text_input::TextInput<'a, Message>) -> Element<'a, Message> {
+    if !label.is_empty() {
+        return grid_row(label, field);
+    }
+    let field = field
+        .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
+        .style(box_field_style);
+    container(field).padding([FIELD_ROOM, 0.0]).width(Fill).into()
 }
 
 /// A text field filling a grid value cell, showing `hint` while empty;
 /// read-only, and muted, while `disabled`.
-fn grid_field<'a>(
+fn panel_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
     on_input: impl Fn(String) -> Message + 'a,
-) -> Element<'a, Message> {
+) -> text_input::TextInput<'a, Message> {
     let mut input = text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
@@ -1806,7 +1912,7 @@ fn grid_field<'a>(
     if !disabled {
         input = input.on_input(on_input);
     }
-    input.into()
+    input
 }
 
 /// A value cell's content inset like the grid's text.
@@ -2124,6 +2230,19 @@ fn grid_field_style(theme: &Theme, status: text_input::Status) -> text_input::St
     style
 }
 
+/// The style of a field that stands alone: the kit's filled box, with an
+/// edge that shows where to type on a light surface too.
+fn box_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = kit::combo_style(theme, status);
+    if !matches!(status, text_input::Status::Focused { .. }) {
+        style.border.color = chrome::border(theme);
+    }
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = chrome::muted(theme);
+    }
+    style
+}
+
 /// A table cell's field: plain text until hovered or typed in.
 fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = kit::field_style(theme, status);
@@ -2135,6 +2254,38 @@ fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::St
         style.border.color = iced::Color::TRANSPARENT;
     }
     style
+}
+
+fn is_blank_line(control: &DialogControl) -> bool {
+    matches!(control, DialogControl::StyledText { text, .. } if text.trim().is_empty())
+}
+
+/// The field groups in `controls`, at any depth, and whether each starts
+/// folded.
+fn fold_defaults(controls: &[DialogControl]) -> HashMap<&str, bool> {
+    let mut folds = HashMap::new();
+    for control in controls {
+        match control {
+            DialogControl::Fields {
+                id,
+                controls,
+                collapsed,
+                ..
+            } => {
+                folds.insert(id.as_str(), *collapsed);
+                folds.extend(fold_defaults(controls));
+            }
+            DialogControl::Row { controls, .. }
+            | DialogControl::Column { controls, .. }
+            | DialogControl::Sized { controls, .. }
+            | DialogControl::Tabs {
+                pages: controls, ..
+            }
+            | DialogControl::Popup { controls, .. } => folds.extend(fold_defaults(controls)),
+            _ => {}
+        }
+    }
+    folds
 }
 
 /// Whether a control in `controls`, at any depth, has id `id`.
