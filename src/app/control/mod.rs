@@ -713,6 +713,7 @@ impl OpenCADStudio {
                     // automation reads typed state without parsing Rust
                     // debug output.
                     ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. } => json!({"id":id,"kind":"Checkbox","value":panel.bool_values.get(id)}),
+                    ocs_plugin_api::dialog::DialogControl::ListRow { id, title, detail, note, fold, button, indent, .. } => json!({"id":id,"kind":"ListRow","title":title,"detail":detail,"note":note,"fold":fold,"button":button,"indent":indent,"value":panel.bool_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::Choice { id, options, .. } => {
                         let index = panel.choice_values.get(id).copied();
                         let text = index.map(|index| options.get(index).cloned().unwrap_or_default());
@@ -7029,6 +7030,48 @@ mod tests {
         drop(host);
         assert!(app.tabs[tab].plugin_disabled_tools.is_empty());
         assert!(app.tabs[tab].plugin_status.is_empty());
+    }
+
+    /// API v88: a list row of a panel is clicked, ticked and its button
+    /// pressed over the bridge, each reaching the plugin as its own action.
+    #[test]
+    fn a_plugin_list_row_is_driven() {
+        use ocs_plugin_api::dialog::{DialogControl, PanelDef, RowMark, TextStyle};
+        use ocs_plugin_api::host::HostApi;
+        let mut app = OpenCADStudio::new_for_test();
+        let row = |id: &str, mark, button| DialogControl::ListRow {
+            id: id.into(),
+            title: id.into(),
+            detail: None,
+            detail_style: TextStyle::Normal,
+            mark,
+            fold: None,
+            note: None,
+            button,
+            indent: 0,
+        };
+        let panel = PanelDef::new("map", "Map")
+            .with_control(row("roads", Some(RowMark::Eye(false)), Some("Add".into())))
+            .with_control(row("plain", None, None));
+        assert!(crate::plugin::host::HostSession::new(&mut app, 0).register_panel(panel));
+        let mut act = |id: &str, action: &str, value: Value| {
+            crate::plugin::v4_support::take_test_dispatch_log();
+            let reply = request(
+                &mut app,
+                json!({"op":"panel_action","panel_id":"map","control_id":id,"action":action,"value":value}),
+            );
+            let mark = app.plugin_panels["map"].bool_values.get("roads").copied();
+            // The first request also tells the plugins about the drawing.
+            let mut heard = crate::plugin::v4_support::take_test_dispatch_log();
+            heard.retain(|notification| notification.starts_with("PanelAction"));
+            (reply["ok"] == true, heard, mark)
+        };
+        let heard = |action: &str| vec![format!("PanelAction(map.roads, {action})")];
+        assert_eq!(act("roads", "click", Value::Null), (true, heard("click"), Some(false)));
+        assert_eq!(act("roads", "button", Value::Null), (true, heard("button"), Some(false)));
+        assert_eq!(act("roads", "change", json!(true)), (true, heard("change"), Some(true)));
+        assert!(!act("plain", "change", json!(true)).0);
+        assert!(!act("plain", "button", Value::Null).0);
     }
 
     #[test]

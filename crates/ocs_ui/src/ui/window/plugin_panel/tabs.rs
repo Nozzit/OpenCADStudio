@@ -1,15 +1,17 @@
 //! A plugin's tab strip (API v57) in a palette-style dock panel.
 
 use iced::widget::{button, column, container, row, text};
-use iced::{Border, Element, Fill, Theme};
+use iced::{Element, Fill, Length};
 
 use super::*;
+use crate::ui::style::text_metrics;
 use crate::ui::window::plugin_dialog::tab_style;
 
 impl PluginPanelState {
-    /// The tab strip `id`: one button per label, the selected one in the
-    /// primary colour, and the selected tab's page under them. Picking a tab
-    /// sends a choice selection, so the plugin hears it like a radio group.
+    /// The tab strip `id`: one button per label over the full width, the
+    /// selected one in the primary colour, and the selected tab's page under
+    /// them. Picking a tab sends a choice selection, so the plugin hears it
+    /// like a radio group.
     pub(super) fn palette_tabs<'a>(
         &'a self,
         id: &'a str,
@@ -21,8 +23,14 @@ impl PluginPanelState {
         let selected = self.choice_values.get(id).copied().unwrap_or(default_index);
         let mut strip = row![].spacing(2);
         for (index, label) in labels.iter().enumerate() {
-            let mut tab = button(text(label.as_str()).size(ui_text::UI))
-                .padding([3, 8])
+            let caption = text(label.as_str())
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .wrapping(iced::widget::text::Wrapping::None);
+            let mut tab = button(container(caption).center(Fill).clip(true))
+                .padding([0.0, km::CELL_PAD_X])
+                .width(tab_share(label))
+                .height(km::TOOL_H)
                 .style(tab_style(index == selected));
             if !is_disabled {
                 tab = tab.on_press(Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
@@ -34,24 +42,21 @@ impl PluginPanelState {
             }
             strip = strip.push(tab);
         }
-        let page: Element<'a, Message> = match pages.get(selected) {
-            Some(page) => self.view_field_item(page, is_disabled),
-            None => column![].into(),
-        };
-        column![
-            strip,
-            container(page)
-                .width(Fill)
-                .style(|theme: &Theme| container::Style {
-                    border: Border {
-                        color: theme.palette().background.neutral.color,
-                        width: 1.0,
-                        radius: 0.0.into(),
-                    },
-                    ..Default::default()
-                }),
-        ]
-        .width(Fill)
-        .into()
+        column![strip]
+            .extend(
+                pages
+                    .get(selected)
+                    .map(|page| self.view_field_item(page, is_disabled)),
+            )
+            .spacing(km::TOOL_GAP)
+            .width(Fill)
+            .into()
     }
+}
+
+/// The part of the strip's width a tab gets: in proportion to its label, so
+/// a long one is not cut while a short one has room to spare.
+fn tab_share(label: &str) -> Length {
+    let natural = text_metrics::width(label, ui_text::UI, false) + 2.0 * km::MENU_PAD_X;
+    Length::FillPortion(natural.ceil() as u16)
 }

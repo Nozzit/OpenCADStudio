@@ -507,7 +507,12 @@
 /// to follow up a `DocumentChangedDelta` joins the undo step of that change
 /// when it is still the newest. A v86 host cannot decode it, so a plugin
 /// that sends it declares v87.
-pub const API_VERSION: u32 = 87;
+///
+/// v88 appends `DialogControl::ListRow` (wire tag 32) with `RowMark`: a flat
+/// row of a list with an optional second line, mark, fold arrow, note,
+/// button and indent, reporting `"click"`, `"change"` and `"button"`. A v87
+/// host cannot decode it, so a plugin that sends it declares v88.
+pub const API_VERSION: u32 = 88;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

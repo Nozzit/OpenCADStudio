@@ -612,6 +612,62 @@ pub enum DialogControl {
         controls: Vec<DialogControl>,
         width: ControlWidth,
     },
+    /// A flat row of a list (API v88), as the host's own palettes draw
+    /// theirs: no frame, lit under the pointer. Rows that follow one another
+    /// touch. From left to right: the `fold` arrow (`Some(true)` is open),
+    /// the `mark`, the `title`, the muted `note` at the end and a small
+    /// `button`; under the title the `detail`, in `detail_style`. A title or
+    /// note without room is cut with "…" and whole in a tooltip; the detail
+    /// wraps. `indent` moves all but the note and the button to the right, one
+    /// arrow width a level and six levels at most, so a row shows what it
+    /// belongs to.
+    ///
+    /// The plugin hears `"click"` for the row, its arrow included,
+    /// `"change"` for the mark (`"toggle"` in a dialog, as a
+    /// [`DialogControl::Checkbox`] reports there) and `"button"` for the
+    /// button; one press is one of these. The host does not fold anything:
+    /// the plugin shows what belongs under the row on its `"click"`.
+    ///
+    /// The value of a row with a mark is a [`DialogValue::Bool`], which a
+    /// `Bool` update sets; a row without one has no value. A row in
+    /// `disabled` is greyed and reports nothing. Appended at the wire tail
+    /// (tag 32): a plugin that sends it declares v88.
+    ListRow {
+        id: String,
+        title: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        detail_style: TextStyle,
+        #[serde(default)]
+        mark: Option<RowMark>,
+        #[serde(default)]
+        fold: Option<bool>,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        button: Option<String>,
+        #[serde(default)]
+        indent: u8,
+    },
+}
+
+/// The switch in front of a [`DialogControl::ListRow`], and whether it
+/// starts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowMark {
+    /// A check box.
+    Check(bool),
+    /// Whether something shows in the drawing, as an open or closed eye.
+    Eye(bool),
+}
+
+impl RowMark {
+    pub fn is_on(self) -> bool {
+        match self {
+            Self::Check(on) | Self::Eye(on) => on,
+        }
+    }
 }
 
 /// The width of a [`DialogControl::Sized`].
@@ -1024,6 +1080,7 @@ impl DialogControl {
             | Self::TextArea { id, .. }
             | Self::Sketch { id, .. }
             | Self::Popup { id, .. }
+            | Self::ListRow { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1723,7 +1780,8 @@ pub enum DialogActionResponse {
 ///   when their current text is a valid finite number. Partial or otherwise malformed numeric
 ///   text is retained in [`raw_text`](Self::raw_text) and reported in [`errors`](Self::errors),
 ///   rather than being replaced by a default or a normalized value.
-/// - [`DialogControl::Checkbox`] produces [`DialogValue::Bool`].
+/// - [`DialogControl::Checkbox`] and a [`DialogControl::ListRow`] with a mark produce
+///   [`DialogValue::Bool`].
 /// - [`DialogControl::Choice`] and [`DialogControl::RadioGroup`] produce [`DialogValue::Choice`],
 ///   carrying both the selected `index` and its current `text`.
 /// - [`DialogControl::ListBox`] produces [`DialogValue::Choice`] when `multi_select` is false
@@ -2527,6 +2585,34 @@ mod tests {
             let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
             assert_eq!(back, sized);
             assert_eq!(back.id(), None);
+        }
+    }
+
+    /// API v88: a list row appends at the control wire tail (tag 32) and
+    /// round-trips over bincode; its marks keep their tags.
+    #[cfg(feature = "host")]
+    #[test]
+    fn list_row_v88_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        for (mark, mark_tag) in [(RowMark::Check(true), 0), (RowMark::Eye(false), 1)] {
+            assert_eq!(tag(&bincode::serialize(&mark).expect("serialize mark")), mark_tag);
+            let row = DialogControl::ListRow {
+                id: "roads".to_owned(),
+                title: "Roads".to_owned(),
+                detail: Some("No answer".to_owned()),
+                detail_style: TextStyle::Danger,
+                mark: Some(mark),
+                fold: Some(true),
+                note: Some("3".to_owned()),
+                button: Some("Add".to_owned()),
+                indent: 2,
+            };
+            let bytes = bincode::serialize(&row).expect("serialize control");
+            assert_eq!(tag(&bytes), 32);
+            assert_eq!(bytes.last(), Some(&2));
+            let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+            assert_eq!(back, row);
+            assert_eq!(back.id(), Some("roads"));
         }
     }
 
