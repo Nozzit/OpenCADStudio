@@ -1,0 +1,52 @@
+name: load-check
+on:
+  push:
+    branches: [load-check]
+permissions:
+  contents: read
+env:
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+jobs:
+  load:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: windows-x86_64, ext: dll }
+          - { os: macos-15, platform: macos-arm64, ext: dylib }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: plugins
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: kit
+      - id: commit
+        working-directory: kit
+        run: echo "sha=$(cat commit.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: OpenAEC-Foundation/Open-Infra-Studio
+          ref: ${{ steps.commit.outputs.sha }}
+          path: plugins
+      - run: cargo build --release --locked -p open-infra-gis
+      - run: cargo build --release --locked -p open-infra-civiel
+      - name: Official Open CAD Studio
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir host
+          if [ "$RUNNER_OS" = Windows ]; then
+            gh release download v2026.52 -R HakanSeven12/OpenCADStudio -p '*windows-x86_64-portable.exe' -D host
+            echo "OCS_BIN=$(ls -d "$PWD"/host/*.exe)" >> "$GITHUB_ENV"
+          else
+            gh release download v2026.52 -R HakanSeven12/OpenCADStudio -p '*macos-arm64.dmg' -D host
+            hdiutil attach host/*.dmg -mountpoint /tmp/ocs -nobrowse
+            cp -R /tmp/ocs/*.app host/
+            echo "OCS_BIN=$(ls -d "$PWD"/host/*.app/Contents/MacOS/* | head -1)" >> "$GITHUB_ENV"
+          fi
+      - name: Both plugins load and answer
+        run: $(command -v python3 || command -v python) ../kit/load_check.py ${{ matrix.ext }}
