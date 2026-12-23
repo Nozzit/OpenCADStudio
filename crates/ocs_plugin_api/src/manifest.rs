@@ -512,7 +512,13 @@
 /// row of a list with an optional second line, mark, fold arrow, note,
 /// button and indent, reporting `"click"`, `"change"` and `"button"`. A v87
 /// host cannot decode it, so a plugin that sends it declares v88.
-pub const API_VERSION: u32 = 88;
+///
+/// v89 reports Enter in a one-line text field of a panel as the action
+/// `"submit"` of `HostNotification::PanelAction`, with the field's text. The
+/// frame is unchanged; only a plugin that declares v89 receives the action.
+/// It also adds `icon` at the end of `PanelDef`: the panel's own icon, given
+/// like a ribbon tool's. An older host ignores it.
+pub const API_VERSION: u32 = 89;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -72,6 +72,10 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
   to every loaded plugin:
   - `change` for text/number/checkbox/choice/color/file edits (live, per
     keystroke for text);
+  - `submit` for Enter in a one-line text, number, date or path field (API
+    v89), with the field's text; every key before it has already arrived as a
+    `change`. Only plugins that declare v89 or later receive it. A text area
+    keeps Enter for a new line;
   - `click` for buttons **without** an `action` string and for list rows;
   - `button` for the button of a list row;
   - built-in keywords (`close`/`hide`, `clear`, `reset`) are consumed by the
@@ -156,8 +160,13 @@ Declare API v88 or later when sending a `ListRow`.
 
 ## Icons
 
-- `PanelId::Plugin(_)` uses a generic built-in asset (`PLUGIN_PANEL`, a
-  docked-panel outline).
+- A panel brings its own icon with `PanelDef::with_icon(IconKind::Svg(...))`
+  (API v89). It shows in the strip at the edge of the window, in the **+**
+  menu and on the title bar of a floating panel, in the one colour of the
+  icons around it. The art follows the rules below, at most 8 KiB.
+- Without an icon, with a glyph or with art the host cannot draw, a panel has
+  the built-in asset all plugin panels share (`PLUGIN_PANEL`, a docked-panel
+  outline). An older host ignores the icon.
 - Plugin-provided ribbon/QAT art (`IconKind::Svg`) must follow the OCS
   pixel grid: `width="16" height="16" viewBox="0 0 16 16"`, 1 px strokes on
   half-pixel coordinates, fills on whole pixels, OCS palette colours

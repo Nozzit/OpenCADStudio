@@ -1389,6 +1389,12 @@ pub struct PanelDef {
     /// A row keeps its selection and enabled state independently of the accent.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The panel's icon at the edge of the window, in the + menu and on the
+    /// title bar of a floating panel (API v89): SVG art by the rules of the
+    /// ribbon's, drawn in the one colour of the icons beside it. Without one,
+    /// or with a glyph, the panel has the host's plugin panel icon.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub icon: Option<OwnedIconKind>,
 }
 
 impl PanelDef {
@@ -1407,6 +1413,7 @@ impl PanelDef {
             column_widths: HashMap::new(),
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
+            icon: None,
         }
     }
 
@@ -1422,6 +1429,13 @@ impl PanelDef {
 
     pub fn with_command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
+        self
+    }
+
+    /// Gives the panel an icon of its own (API v89), as a ribbon tool has
+    /// one: `IconKind::Svg(include_bytes!("panel.svg"))`.
+    pub fn with_icon(mut self, icon: impl Into<OwnedIconKind>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -2552,12 +2566,17 @@ mod tests {
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
         let old_dialog = dialog_bytes.strip_suffix(empty.as_slice()).unwrap();
-        let old_panel = panel_bytes.strip_suffix(empty.as_slice()).unwrap();
+        let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
+        let v87_panel = panel_bytes.strip_suffix(no_icon.as_slice()).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v87_panel).unwrap(), panel);
+        let old_panel = v87_panel.strip_suffix(empty.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
         assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
 
         let dialog = dialog.row_color(&id, rgb);
-        let panel = panel.with_row_color(&id, rgb);
+        let panel = panel
+            .with_row_color(&id, rgb)
+            .with_icon(crate::ribbon::IconKind::Svg(b"<svg/>"));
         assert_eq!(dialog.row_colors[&id], rgb);
         assert_eq!(panel.row_colors[&id], rgb);
         let bytes = bincode::serialize(&dialog).unwrap();
