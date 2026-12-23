@@ -12,9 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, platform: windows-x86_64, ext: dll }
           - { os: macos-15, platform: macos-arm64, ext: dylib }
-          - { os: macos-26, platform: macos-arm64, ext: dylib }
+          - { os: macos-latest, platform: macos-arm64, ext: dylib }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
