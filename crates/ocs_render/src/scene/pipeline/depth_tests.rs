@@ -14,6 +14,18 @@ fn pixels(
     wires: &[WireModel],
     depths: &crate::scene::slot_table::DrawDepthMap,
 ) -> Vec<u8> {
+    pixels_with(device, queue, pipeline, uniforms, wires, depths, false)
+}
+
+fn pixels_with(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &mut Pipeline,
+    uniforms: &Uniforms,
+    wires: &[WireModel],
+    depths: &rustc_hash::FxHashMap<u64, [f32; 2]>,
+    mesh_wireframe: bool,
+) -> Vec<u8> {
     let size = wgpu::Extent3d {
         width: SIZE,
         height: SIZE,
@@ -59,7 +71,7 @@ fn pixels(
         rect,
         rect,
         [0., 0., 0., 1.],
-        false,
+        mesh_wireframe,
         false,
         false,
     );
@@ -379,7 +391,8 @@ fn all_draw_order_shaders_validate() {
         draw_order_shader!("hatch_texture.wgsl"),
         draw_order_shader!("image.wgsl"),
         draw_order_shader!("wipeout.wgsl"),
-        include_str!("../../../../../src/shaders/mesh.wgsl"),
+        draw_order_shader!("mesh.wgsl"),
+        draw_order_shader!("silhouette.wgsl"),
         include_str!("../../../../../src/shaders/blit.wgsl"),
     ] {
         let module = naga::front::wgsl::parse_str(source).expect("composed shader parses");
@@ -1106,6 +1119,81 @@ fn wireframe_2d_wipeout_keeps_draw_order_late_in_a_block() {
             [0; 3],
             "a wipeout at order {mask} erased the line drawn after it"
         );
+    }
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
+}
+
+/// In the 2-D wireframe the edges of a mesh keep one place, behind the 2D,
+/// whatever their height and however early the 2D comes in the order. At their
+/// true height they lay over a picture at the back of a drawing with many
+/// objects and under the same picture in a drawing with few.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn wireframe_2d_mesh_edges_stay_behind_the_2d_at_any_height() {
+    use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
+    let (device, queue) =
+        block_on(adapter.request_device(&Default::default())).expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let bounds = Rectangle::with_size(Size::new(SIZE as f32, SIZE as f32));
+    let mut uniforms = Uniforms::new(&Camera::default(), bounds, false);
+    uniforms.view_rot = glam::Mat4::IDENTITY;
+    uniforms.eye_high = [0.; 3];
+    uniforms.eye_low = [0.; 3];
+    for height in [0.1, 0.4, 0.6, 0.9] {
+        for order in [0.26, 1.0, 1.7] {
+            let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+            pipeline.set_draw_order_share(&queue, [1.0, 1.0]);
+            pipeline.upload_mesh_batch(
+                &device,
+                &queue,
+                &std::sync::Arc::new(vec![MeshLodSet::from_single(MeshModel {
+                    name: "100".into(),
+                    verts: vec![
+                        [-0.6, -0.8, height],
+                        [0.6, -0.8, height],
+                        [0.6, 0.8, height],
+                        [-0.6, 0.8, height],
+                    ],
+                    verts_low: Vec::new(),
+                    normals: vec![[0., 0., 1.]; 4],
+                    indices: vec![0, 1, 2, 0, 2, 3],
+                    triangle_material_handles: Vec::new(),
+                    triangle_colors: Vec::new(),
+                    color: [0., 1., 0., 1.],
+                    selected: false,
+                })]),
+                &mut Default::default(),
+            );
+            let mut fill = solid_fill_at(-0.9, 0.0, 0.5, None);
+            fill.boundary =
+                std::sync::Arc::new(vec![[-0.9, -0.2], [0.0, -0.2], [0.0, 0.2], [-0.9, 0.2]]);
+            fill.fill_plane_boundary = Some(fill.boundary.clone());
+            fill.draw_depth = order;
+            pipeline.upload_hatches(&device, &queue, &[fill]);
+            pipeline.compute_hatch_lod(&queue, uniforms.view_rot, glam::DVec3::ZERO, SIZE, SIZE);
+            let bytes = pixels_with(
+                &device,
+                &queue,
+                &mut pipeline,
+                &uniforms,
+                &[],
+                &Default::default(),
+                true,
+            );
+            assert_eq!(
+                color_at(&bytes, -0.6),
+                color_at(&bytes, -0.8),
+                "an edge at height {height} lies over a fill of order {order}"
+            );
+            assert_ne!(
+                color_at(&bytes, 0.6),
+                [0; 3],
+                "an edge at height {height} beside the fill is gone"
+            );
+        }
     }
     assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
 }

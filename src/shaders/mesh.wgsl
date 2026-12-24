@@ -257,7 +257,10 @@ fn vs_edge(
     var out: EdgeVertexOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    // In the 2-D wireframe the order alone places the 2D in depth, so an edge at
+    // its true height would lie over or under a picture by chance. It has no
+    // place in the order: it goes behind the 2D, like the edges in `wire.wgsl`.
+    out.clip_pos = apply_draw_order(u.view_rot * vec4<f32>(rel, 1.0), 0.0);
     out.color = v.color;
     return out;
 }

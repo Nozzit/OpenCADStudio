@@ -1,6 +1,10 @@
 use naga::{Binding, ShaderStage, TypeInner};
 
-const MESH_SHADER: &str = include_str!("../src/shaders/mesh.wgsl");
+const MESH_SHADER: &str = concat!(
+    include_str!("../src/shaders/draw_order.wgsl"),
+    "\n",
+    include_str!("../src/shaders/mesh.wgsl")
+);
 const WEBGL_INTER_STAGE_COMPONENT_LIMIT: u32 = 31;
 
 fn validate(source: &str) -> naga::Module {

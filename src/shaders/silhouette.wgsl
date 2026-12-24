@@ -32,7 +32,8 @@ fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     let rel = (v.position - u.eye_high + v.translation)
         + (v.position_low + v.translation_low - u.eye_low);
-    out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    // Placed like the edges in mesh.wgsl (`vs_edge`).
+    out.clip_pos = apply_draw_order(u.view_rot * vec4<f32>(rel, 1.0), 0.0);
     out.color = v.color;
     return out;
 }
