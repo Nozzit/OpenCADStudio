@@ -420,6 +420,9 @@ mod save_failure_session_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod export_drawing_tests;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod import_drawing_tests;
+
 /// Folder of the session locks, one per running editor.
 #[cfg(not(target_arch = "wasm32"))]
 fn autosave_session_dir() -> Option<std::path::PathBuf> {

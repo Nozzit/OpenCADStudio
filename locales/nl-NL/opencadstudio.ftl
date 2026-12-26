@@ -3215,6 +3215,7 @@ file =
     .open-and-save = Openen en opslaan
     .open-playlist-on-youtube = Afspeellijst openen op YouTube
     .opened-name-entity-count-entities = "__ocs_fmt_0__" geopend — __ocs_fmt_1__ objecten
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" geïmporteerd — __ocs_fmt_1__ objecten
     .opened-printer-properties = Geopend printereigenschappen.
     .opened-read-only-against-other-editors-error = Alleen-lezen geopend tegen andere editors: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Pagina-opstelling toegepast op de lay-out.

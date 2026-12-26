@@ -3214,6 +3214,7 @@ file =
     .open-and-save = Άνοιγμα και αποθήκευση
     .open-playlist-on-youtube = Άνοιγμα λίστας αναπαραγωγής στο YouTube
     .opened-name-entity-count-entities = Άνοιξε το "__ocs_fmt_0__" — __ocs_fmt_1__ οντότητες
+    .imported-name-entity-count-entities = Εισήχθη το "__ocs_fmt_0__" — __ocs_fmt_1__ οντότητες
     .opened-printer-properties = Άνοιξαν οι ιδιότητες εκτυπωτή.
     .opened-read-only-against-other-editors-error = Άνοιξε μόνο για ανάγνωση λόγω άλλων προγραμμάτων επεξεργασίας: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Η διαμόρφωση σελίδας εφαρμόστηκε στη διάταξη.

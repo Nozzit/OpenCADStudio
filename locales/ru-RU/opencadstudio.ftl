@@ -3219,6 +3219,7 @@ file =
     .open-and-save = Открыто и сберечь
     .open-playlist-on-youtube = Открытый плейлист на YouTube
     .opened-name-entity-count-entities = Открыт «__ocs_fmt_0__» — объектов: __ocs_fmt_1__
+    .imported-name-entity-count-entities = Импортирован «__ocs_fmt_0__» — объектов: __ocs_fmt_1__
     .opened-printer-properties = Свойства принтера открытые.
     .opened-read-only-against-other-editors-error = Открыто только для чтения против других редакторов: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Параметры страницы применены к листу.

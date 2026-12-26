@@ -44,6 +44,10 @@ unsaved changes: the export has what is on disk. The copy never replaces a DWG o
 DXF that the drawing refers to. **Save As → DWG** and `--export` without a window
 refuse a drawing with such a reference.
 
+**File → Import** (`IMPORT`) with a DWG or DXF makes a new drawing with the name of
+the file. It has no file until you save it, and the DWG or DXF is only read. Its
+references keep working, also when you save the drawing in another folder.
+
 ## Try the current drawing workflow
 
 1. Open a DWG/DXF drawing or create a small drawing in OCS.

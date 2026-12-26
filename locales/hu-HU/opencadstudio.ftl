@@ -3208,6 +3208,7 @@ file =
     .open-and-save = Megnyitás és mentés
     .open-playlist-on-youtube = Lejátszási lista megnyitása a YouTube-on
     .opened-name-entity-count-entities = Megnyitva: „__ocs_fmt_0__” – __ocs_fmt_1__ objektum
+    .imported-name-entity-count-entities = Importálva: „__ocs_fmt_0__” – __ocs_fmt_1__ objektum
     .opened-printer-properties = A nyomtató tulajdonságai megnyitva.
     .opened-read-only-against-other-editors-error = Más szerkesztők miatt csak olvasásra megnyitva: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Oldalbeállítás alkalmazva az elrendezésre.

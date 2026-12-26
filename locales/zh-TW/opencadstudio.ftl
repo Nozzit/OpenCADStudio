@@ -3214,6 +3214,7 @@ file =
     .open-and-save = 開啟與儲存
     .open-playlist-on-youtube = 在 YouTube 上開啟播放清單
     .opened-name-entity-count-entities = 已開啟「__ocs_fmt_0__」 — 包含 __ocs_fmt_1__ 個物件
+    .imported-name-entity-count-entities = 已匯入「__ocs_fmt_0__」 — 包含 __ocs_fmt_1__ 個物件
     .opened-printer-properties = 已開啟印表機內容。
     .opened-read-only-against-other-editors-error = 針對其他編輯器以唯讀方式開啟：__ocs_fmt_0__
     .page-setup-applied-to-the-layout = 頁面設定已套用至配置。

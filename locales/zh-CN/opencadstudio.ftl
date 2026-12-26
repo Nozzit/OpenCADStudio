@@ -3191,6 +3191,7 @@ file =
     .open-and-save = 打开和保存
     .open-playlist-on-youtube = 在 YouTube 上打开播放列表
     .opened-name-entity-count-entities = 打开了“ __ocs_fmt_0__ ” — __ocs_fmt_1__ 实体
+    .imported-name-entity-count-entities = 导入了“ __ocs_fmt_0__ ” — __ocs_fmt_1__ 实体
     .opened-printer-properties = 打开了打印机属性 。
     .opened-read-only-against-other-editors-error = 对其他编辑器打开只读:__ocs_fmt_0__
     .page-setup-applied-to-the-layout = 应用到布局的页面设置 。

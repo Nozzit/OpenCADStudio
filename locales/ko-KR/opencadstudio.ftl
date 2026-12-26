@@ -3214,6 +3214,7 @@ file =
     .open-and-save = 열기 및 저장
     .open-playlist-on-youtube = YouTube에서 재생목록 열기
     .opened-name-entity-count-entities = "__ocs_fmt_0__" 열림 — __ocs_fmt_1__ 엔터티
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" 가져옴 — __ocs_fmt_1__ 엔터티
     .opened-printer-properties = 프린터 속성을 열었습니다.
     .opened-read-only-against-other-editors-error = 다른 편집기에 대해 읽기 전용으로 열림: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = 레이아웃에 적용된 페이지 설정입니다.

@@ -3202,6 +3202,7 @@ file =
     .open-and-save = 開くと保存
     .open-playlist-on-youtube = YouTube でプレイリストを開く
     .opened-name-entity-count-entities = "__ocs_fmt_0__" を開きました — __ocs_fmt_1__ 図形
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" を読み込みました — __ocs_fmt_1__ 図形
     .opened-printer-properties = プリンターのプロパティを開きました。
     .opened-read-only-against-other-editors-error = 他のエディターに対して読み取り専用で開きました: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = ページ設定をレイアウトに適用しました。

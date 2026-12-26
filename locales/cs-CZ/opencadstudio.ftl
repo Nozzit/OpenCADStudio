@@ -3220,6 +3220,7 @@ file =
     .open-and-save = Otevřít a uložit
     .open-playlist-on-youtube = Otevřít seznam videí na YouTube
     .opened-name-entity-count-entities = Otevřeno „__ocs_fmt_0__“ — objektů: __ocs_fmt_1__
+    .imported-name-entity-count-entities = Importováno „__ocs_fmt_0__“ — objektů: __ocs_fmt_1__
     .opened-printer-properties = Otevřeny vlastnosti tiskárny.
     .opened-read-only-against-other-editors-error = Otevřeno jen pro čtení kvůli jiným editorům: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Nastavení stránky bylo použito na rozvržení.

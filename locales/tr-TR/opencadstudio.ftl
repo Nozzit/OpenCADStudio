@@ -3194,6 +3194,7 @@ file =
     .open-and-save = Aç ve Kaydet
     .open-playlist-on-youtube = Oynatma Listesini YouTube'da Aç
     .opened-name-entity-count-entities = "__ocs_fmt_0__" açıldı — __ocs_fmt_1__ nesne
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" içe aktarıldı — __ocs_fmt_1__ nesne
     .opened-printer-properties = Yazıcı özellikleri açıldı.
     .opened-read-only-against-other-editors-error = Diğer düzenleyicilere karşı salt okunur açıldı: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Sayfa ayarı yerleşime uygulandı.

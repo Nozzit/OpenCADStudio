@@ -1506,6 +1506,8 @@ pub(crate) struct FileJobs {
     /// Cleared when the load finishes, errors, or the user cancels.
     pub(super) opening: Option<OpenProgress>,
     open_job_serial: u64,
+    /// The open that imports: its drawing gets no file.
+    importing: Option<u64>,
     /// Last repair or failed-open report shown in the recovery modal.
     recovery_report: Option<crate::io::recovery::RecoveryReport>,
     /// The recovery copies the Drawing Recovery window lists, newest first.
@@ -3460,6 +3462,7 @@ impl OpenCADStudio {
             file_jobs: Box::new(FileJobs {
                 opening: None,
                 open_job_serial: 0,
+                importing: None,
                 recovery_report: None,
                 recovery_copies: Vec::new(),
                 recovery_drawings: Vec::new(),

@@ -5156,6 +5156,60 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// relative on the drawing's first save.
 pub const POINT_CLOUD_KEY: &str = "pointcloud:";
 
+/// Marks a reference by its handle among those made relative on the drawing's
+/// first save.
+const REFERENCE_KEY: &str = "reference:";
+
+/// Gives every reference of a drawing read from `source` its full path, for a
+/// drawing that no longer belongs to that file. Returns the ones that were
+/// relative, for [`make_relative`] at the drawing's first save.
+pub fn make_absolute(doc: &mut Document, source: &Path) -> Vec<String> {
+    use crate::io::xref_model::is_relative_path;
+    use document::objects::{ClassObjectData, ObjectType};
+    let Some(base) = source.parent() else {
+        return Vec::new();
+    };
+    let blocks = doc
+        .block_records
+        .iter()
+        .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
+        .map(|br| (REFERENCE_KEY, br.handle, br.xref_path.clone()));
+    let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
+        ObjectType::ImageDefinition(def) => Some((REFERENCE_KEY, *handle, def.file_name.clone())),
+        ObjectType::UnderlayDefinition(def) => {
+            Some((REFERENCE_KEY, *handle, def.file_path.clone()))
+        }
+        ObjectType::ClassObject(object) => match &object.data {
+            ClassObjectData::PointCloudDefinitionEx(def) => {
+                Some((POINT_CLOUD_KEY, *handle, def.source_filename.clone()))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    let relative: Vec<_> = blocks
+        .chain(objects)
+        .filter(|(_, _, saved)| {
+            !saved.is_empty()
+                && !saved.contains("://")
+                && is_relative_path(&crate::io::xref_model::normalize_lexical(saved))
+        })
+        .collect();
+    let mut names = Vec::with_capacity(relative.len());
+    for (kind, handle, saved) in relative {
+        let full = resolve_path(&saved, base)
+            .map(|found| found.to_string_lossy().into_owned())
+            .or_else(|| {
+                let full = crate::io::xref_model::Pathtype::Full;
+                crate::io::xref_model::to_pathtype_result(&saved, source, full).ok()
+            });
+        if full.is_some_and(|full| set_ref_path(doc, handle.value(), &full).is_ok()) {
+            names.push(format!("{kind}{:x}", handle.value()));
+        }
+    }
+    names
+}
+
 /// Make the named references' paths relative to `host` (their drawing's
 /// first save); a reference that cannot be relative keeps its full path.
 pub fn make_relative(doc: &mut Document, names: &rustc_hash::FxHashSet<String>, host: &Path) {
@@ -5163,6 +5217,12 @@ pub fn make_relative(doc: &mut Document, names: &rustc_hash::FxHashSet<String>, 
         if let Some(handle) = name.strip_prefix(POINT_CLOUD_KEY) {
             if let Ok(handle) = u64::from_str_radix(handle, 16) {
                 relative_point_cloud_path(doc, Handle::new(handle), host);
+            }
+            continue;
+        }
+        if let Some(handle) = name.strip_prefix(REFERENCE_KEY) {
+            if let Ok(handle) = u64::from_str_radix(handle, 16) {
+                relative_reference_path(doc, Handle::new(handle), host);
             }
             continue;
         }
@@ -7431,6 +7491,27 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(err, "XREF: no loaded reference with that key.");
+        }
+    }
+}
+
+/// A drawing, picture or underlay reference's full path made relative to the
+/// drawing. An image entity keeps the full path it draws from.
+fn relative_reference_path(doc: &mut Document, handle: Handle, host: &Path) {
+    use crate::io::xref_model::{to_pathtype_result, Pathtype};
+    use document::objects::ObjectType;
+    let saved = match doc.objects.get_mut(&handle) {
+        Some(ObjectType::ImageDefinition(def)) => Some(&mut def.file_name),
+        Some(ObjectType::UnderlayDefinition(def)) => Some(&mut def.file_path),
+        _ => doc
+            .block_records
+            .iter_mut()
+            .find(|br| br.handle == handle)
+            .map(|br| &mut br.xref_path),
+    };
+    if let Some(saved) = saved {
+        if let Ok(relative) = to_pathtype_result(saved, host, Pathtype::Relative) {
+            *saved = relative;
         }
     }
 }

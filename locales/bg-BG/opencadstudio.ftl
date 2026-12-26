@@ -3214,6 +3214,7 @@ file =
     .open-and-save = Отваряне и запазване
     .open-playlist-on-youtube = Отвори плейлиста в YouTube
     .opened-name-entity-count-entities = Отворен "__ocs_fmt_0__" — __ocs_fmt_1__ обекта
+    .imported-name-entity-count-entities = Импортиран "__ocs_fmt_0__" — __ocs_fmt_1__ обекта
     .opened-printer-properties = Отворени свойства на принтера.
     .opened-read-only-against-other-editors-error = Отворено само за четене спрямо други редактори: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Настройката на страницата е приложена към оформлението.

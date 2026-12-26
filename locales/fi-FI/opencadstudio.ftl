@@ -3214,6 +3214,7 @@ file =
     .open-and-save = Avaa ja Tallenna
     .open-playlist-on-youtube = Avaa soittolista YouTube:ssä
     .opened-name-entity-count-entities = Avattu "__ocs_fmt_0__" — __ocs_fmt_1__-entiteetit
+    .imported-name-entity-count-entities = Tuotu "__ocs_fmt_0__" — __ocs_fmt_1__-entiteetit
     .opened-printer-properties = Tulostimen ominaisuudet avattiin.
     .opened-read-only-against-other-editors-error = Avattu vain luku -tilassa muita editoijia vastaan: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Sivun asetukset on otettu käyttöön asettelussa.

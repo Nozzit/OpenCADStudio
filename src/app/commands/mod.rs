@@ -1345,7 +1345,9 @@ pub fn start_allowed(cmd: &str) -> bool {
                 .ends_with(".style_dialogs.dsd");
     is_spacemouse_command(cmd)
         || sheet_list
-        || matches!(verb, "OPEN" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
+        // An imported DWG or DXF is a drawing of its own; `route_here` refuses
+        // what is added to the current one.
+        || matches!(verb, "OPEN" | "IMPORT" | "_IMPORTFILE" | "SCRIPT" | "SCR" | "FILEDIA" | "SDI" | "EXIT")
         || matches!(
             cmd,
             "NEW"

@@ -3214,6 +3214,7 @@ file =
     .open-and-save = Apri e salva
     .open-playlist-on-youtube = Apri la playlist su YouTube
     .opened-name-entity-count-entities = Aperto "__ocs_fmt_0__" — Entità __ocs_fmt_1__
+    .imported-name-entity-count-entities = Importato "__ocs_fmt_0__" — Entità __ocs_fmt_1__
     .opened-printer-properties = Proprietà della stampante aperte.
     .opened-read-only-against-other-editors-error = Aperto in sola lettura contro altri editor: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Impostazione della pagina applicata al layout.

@@ -5263,6 +5263,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Open or create a drawing to switch layouts." => Some(("common", "open-or-create-a-drawing-to-switch-layouts")),
         "Open playlist on YouTube" => Some(("file", "open-playlist-on-youtube")),
         "Opened \"{name}\" — {entity_count} entities" => Some(("file", "opened-name-entity-count-entities")),
+        "Imported \"{name}\" — {entity_count} entities" => Some(("file", "imported-name-entity-count-entities")),
         "Opened file location: {}" => Some(("common", "opened-file-location")),
         "Opened printer properties." => Some(("file", "opened-printer-properties")),
         "Opened read-only against other editors: {error}" => Some(("file", "opened-read-only-against-other-editors-error")),

@@ -3215,6 +3215,7 @@ file =
     .open-and-save = Abrir y guardar
     .open-playlist-on-youtube = Abrir lista de reproducción en YouTube
     .opened-name-entity-count-entities = Se abrió «__ocs_fmt_0__»: __ocs_fmt_1__ entidades
+    .imported-name-entity-count-entities = Se importó «__ocs_fmt_0__»: __ocs_fmt_1__ entidades
     .opened-printer-properties = Se abrieron las propiedades de la impresora.
     .opened-read-only-against-other-editors-error = Abierto en modo de solo lectura frente a otros editores: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = La configuración de página se aplicó a la presentación.

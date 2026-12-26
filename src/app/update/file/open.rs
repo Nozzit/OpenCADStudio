@@ -76,6 +76,29 @@ impl OpenCADStudio {
         (open_id, state)
     }
 
+    /// Imports a DWG or DXF: a new, unsaved drawing named after the file. The
+    /// file itself is only read.
+    pub(in crate::app) fn import_drawing(&mut self, path: &str) -> Task<Message> {
+        if self.file_jobs.opening.is_some() {
+            self.command_line
+                .push_info(crate::t!("An open is already in progress.").as_ref());
+            return Task::none();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let task = {
+            let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
+            let size = std::fs::metadata(&path).map_or(0, |file| file.len());
+            self.update(Message::FileOpen(FileOpenMsg::OpenPathPicked(Some((path, size)))))
+        };
+        #[cfg(target_arch = "wasm32")]
+        let task = match crate::scene::model::pdf_raster::source_bytes(path) {
+            Some(bytes) => self.open_web_bytes(path.to_string(), bytes.to_vec()),
+            None => Task::none(),
+        };
+        self.file_jobs.importing = self.file_jobs.opening.as_ref().map(|opening| opening.id);
+        task
+    }
+
     pub(in crate::app) fn next_open_id(&mut self) -> u64 {
         self.file_jobs.open_job_serial = self.file_jobs.open_job_serial.wrapping_add(1).max(1);
         self.file_jobs.open_job_serial
@@ -697,22 +720,23 @@ impl OpenCADStudio {
         &mut self,
         name: String,
         path: std::path::PathBuf,
-        doc: document::Document,
+        mut doc: document::Document,
         caches: crate::scene::DerivedCaches,
         ifccad_session: Option<ocs_save::IfccadSession>,
     ) -> Task<Message> {
         // If the user clicked Cancel while the parser was running, the
         // overlay state was cleared and we silently drop the result.
-        if self.file_jobs.opening.is_none() {
+        let Some(open_id) = self.file_jobs.opening.as_ref().map(|opening| opening.id) else {
             return Task::none();
-        }
+        };
+        let importing = self.file_jobs.importing.take() == Some(open_id);
         let ui_started = iced::time::Instant::now();
         // Web drawings live under bare file names: two tabs sharing a name
         // also share the single browser-stored copy, and the last save
         // silently replaces the other tab's. Warn at open time — the
         // desktop identifies drawings by full path and needs no such check.
         #[cfg(target_arch = "wasm32")]
-        if self.tab_showing(&path).is_some() {
+        if !importing && self.tab_showing(&path).is_some() {
             self.command_line.push_warning(
                 crate::tf!(
                     "\"{}\" is already open in another tab. On the web both \
@@ -750,8 +774,12 @@ impl OpenCADStudio {
         let total_ms = open_started
             .map(|started| started.elapsed().as_millis() as u32)
             .unwrap_or(0);
-        self.command_line
-            .push_output(crate::tf!("Opened \"{name}\" — {entity_count} entities").as_ref());
+        let opened = if importing {
+            crate::tf!("Imported \"{name}\" — {entity_count} entities")
+        } else {
+            crate::tf!("Opened \"{name}\" — {entity_count} entities")
+        };
+        self.command_line.push_output(opened.as_ref());
         // What a converter could not carry over is a warning: the drawing
         // opened and is usable.
         for diagnostic in caches
@@ -819,7 +847,11 @@ impl OpenCADStudio {
         #[cfg(target_arch = "wasm32")]
         self.warn_unresolved_xrefs(&caches.xrefs);
         #[cfg(not(target_arch = "wasm32"))]
-        let thumbs_task = self.push_recent(path.clone());
+        let thumbs_task = if importing {
+            Task::none()
+        } else {
+            self.push_recent(path.clone())
+        };
         #[cfg(target_arch = "wasm32")]
         let thumbs_task = Task::none();
 
@@ -904,9 +936,17 @@ impl OpenCADStudio {
             .file_jobs.opening
             .as_ref()
             .and_then(|opening| opening.fingerprint.clone());
-        self.tabs[i].current_path = Some(path.clone());
-        #[cfg(not(target_arch = "wasm32"))]
-        self.install_native_edit_guard(i, &path, opened_fingerprint);
+        if importing {
+            let name = path.file_stem().unwrap_or_default().to_string_lossy();
+            self.tabs[i].tab_title = name.into_owned();
+            self.tabs[i]
+                .xref_relative_on_save
+                .extend(crate::io::xref::make_absolute(&mut doc, &path));
+        } else {
+            self.tabs[i].current_path = Some(path.clone());
+            #[cfg(not(target_arch = "wasm32"))]
+            self.install_native_edit_guard(i, &path, opened_fingerprint);
+        }
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
         // The tab may be the starting drawing's, whose layouts were never
@@ -1042,7 +1082,9 @@ impl OpenCADStudio {
             .current_table_style_name
             .clone();
         #[cfg(not(target_arch = "wasm32"))]
-        self.notice_newer_autosave(i, &path);
+        if !importing {
+            self.notice_newer_autosave(i, &path);
+        }
         self.tabs[i].active_mleader_style = self.tabs[i]
             .scene
             .session.document
@@ -1071,13 +1113,13 @@ impl OpenCADStudio {
         self.adopt_view_display(i);
         self.sync_render_mode_to_active_tile(i);
         self.tabs[i].last_synced_camera_gen = self.tabs[i].scene.epochs.camera_generation;
-        self.tabs[i].dirty = document_repaired;
+        self.tabs[i].dirty = document_repaired || importing;
         // A `.bak` backup or `.sv$` autosave is a copy, not the drawing:
         // Save asks for a real file instead of writing over the copy (#4454).
         let recovery_copy = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
             e.eq_ignore_ascii_case("bak") || e.eq_ignore_ascii_case("sv$")
         });
-        self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
+        self.tabs[i].recovery_save_as_required = (document_repaired || recovery_copy) && !importing;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
         self.refresh_properties();
         if let Some(opening) = &self.file_jobs.opening {

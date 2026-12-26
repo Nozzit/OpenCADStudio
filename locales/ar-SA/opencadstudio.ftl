@@ -3231,6 +3231,7 @@ file =
     .open-and-save = الفتح والحفظ
     .open-playlist-on-youtube = فتح قائمة التشغيل على YouTube
     .opened-name-entity-count-entities = فُتح "__ocs_fmt_0__" — عدد الكيانات __ocs_fmt_1__
+    .imported-name-entity-count-entities = استُورد "__ocs_fmt_0__" — عدد الكيانات __ocs_fmt_1__
     .opened-printer-properties = فُتحت خصائص الطابعة.
     .opened-read-only-against-other-editors-error = فُتح للقراءة فقط مقابل المحررين الآخرين: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = طُبّق إعداد الصفحة على التخطيط.

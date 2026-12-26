@@ -3217,6 +3217,7 @@ file =
     .open-and-save = Mở và Lưu
     .open-playlist-on-youtube = Mở danh sách phát trên YouTube
     .opened-name-entity-count-entities = Đã mở "__ocs_fmt_0__" — __ocs_fmt_1__ đối tượng
+    .imported-name-entity-count-entities = Đã nhập "__ocs_fmt_0__" — __ocs_fmt_1__ đối tượng
     .opened-printer-properties = Đã mở thuộc tính máy in.
     .opened-read-only-against-other-editors-error = Đã mở ở chế độ chỉ đọc vì trình chỉnh sửa khác đang dùng: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Đã áp dụng thiết lập trang cho bố cục.

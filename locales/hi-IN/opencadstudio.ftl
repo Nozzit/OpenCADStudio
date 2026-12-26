@@ -3199,6 +3199,7 @@ file =
     .open-and-save = खुला और सहेजें
     .open-playlist-on-youtube = YouTube पर प्लेलिस्ट खोलें
     .opened-name-entity-count-entities = "__ocs_fmt_0__" खोली गई — __ocs_fmt_1__ ऑब्जेक्ट
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" आयात की गई — __ocs_fmt_1__ ऑब्जेक्ट
     .opened-printer-properties = खुला प्रिंटर गुण।
     .opened-read-only-against-other-editors-error = अन्य संपादकों के कारण केवल-पढ़ने के लिए खोला गया: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = पेज सेटअप लेआउट के लिए लागू किया गया।

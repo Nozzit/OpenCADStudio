@@ -343,7 +343,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `IMAGEATTACH` | `IAT` | Menu: Raster Image Reference.... |
 | `IMAGECLIP` | `ICL` | Menu: Image. |
 | `IMAGEEMBED` | — | Embeds an attached image in the drawing. † |
-| `IMPORT` | — | Menu: Import.... |
+| `IMPORT` | — | Menu: Import.... A DWG or DXF becomes a new drawing without a file. |
 | `IMPORTOBJ` | — | Imports an OBJ mesh file. † |
 | `LANDXMLIMPORT` | — | LANDXMLIMPORT <path> — import survey points (LandXML <CgPoint> elements) as Point objects. Reads the coordinate text content (northing easting elevation) → Point at (easting, northing, elev). |
 | `OBJIMPORT` | — | Imports an object file. † |

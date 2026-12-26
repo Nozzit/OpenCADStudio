@@ -3213,6 +3213,7 @@ file =
     .open-and-save = Open and Save
     .open-playlist-on-youtube = Open playlist on YouTube
     .opened-name-entity-count-entities = Opened "__ocs_fmt_0__" — __ocs_fmt_1__ entities
+    .imported-name-entity-count-entities = Imported "__ocs_fmt_0__" — __ocs_fmt_1__ entities
     .opened-printer-properties = Opened printer properties.
     .opened-read-only-against-other-editors-error = Opened read-only against other editors: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Page setup applied to the layout.

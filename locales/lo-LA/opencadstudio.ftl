@@ -3227,6 +3227,7 @@ file =
     .open-and-save = ເປີດ ແລະ ບັນທຶກ
     .open-playlist-on-youtube = ເປີດລາຍການວິດີໂອເທິງ YouTube
     .opened-name-entity-count-entities = ເປີດ "__ocs_fmt_0__" ແລ້ວ — ມີ __ocs_fmt_1__ ອົງປະກອບ
+    .imported-name-entity-count-entities = ນຳເຂົ້າ "__ocs_fmt_0__" ແລ້ວ — ມີ __ocs_fmt_1__ ອົງປະກອບ
     .opened-printer-properties = ເປີດຄຸນສົມບັດເຄື່ອງພິມແລ້ວ.
     .opened-read-only-against-other-editors-error = ເປີດແບບອ່ານຢ່າງດຽວເນື່ອງຈາກມີໂປຣແກຣມອື່ນເປີດຢູ່: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = ນຳໃຊ້ການຕັ້ງຄ່າໜ້າເຈ້ຍກັບ Layout ແລ້ວ.

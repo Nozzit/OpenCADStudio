@@ -3213,6 +3213,7 @@ file =
     .open-and-save = Oçiş va saqlaş
     .open-playlist-on-youtube = Pleylistni YouTube’da oçiş
     .opened-name-entity-count-entities = "__ocs_fmt_0__" oçildi — __ocs_fmt_1__ ta obyekt
+    .imported-name-entity-count-entities = "__ocs_fmt_0__" import qilindi — __ocs_fmt_1__ ta obyekt
     .opened-printer-properties = Printer xususiyatlari oçildi.
     .opened-read-only-against-other-editors-error = Boşqa muharrirlarga nisbatan faqat öqiş rejimida oçildi: __ocs_fmt_0__
     .page-setup-applied-to-the-layout = Sahifa sozlamalari maketga qöllanildi.
