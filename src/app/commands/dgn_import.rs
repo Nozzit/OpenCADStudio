@@ -12,7 +12,7 @@ use crate::io::model_import::{ModelFormat, UpAxis};
 use crate::modules::insert::dgn_import::{self, DgnImportCommand, DgnImportRequest, ReferenceMode};
 use crate::ui::window::import_dialogs::{
     unsupported_reason, DgnImportState, DgnReadFrom, DgnWindowRead, ImportDialogMsg,
-    ImportFileState, Support, FORMATS,
+    ImportFileState, Support, DRAWING, FORMATS,
 };
 use crate::ui::messages::TabMsg;
 
@@ -103,18 +103,22 @@ enum Route {
     Svg,
     Tds,
     Obj,
+    Drawing,
 }
 
 /// The importer for `path` chosen as `format` (an index of [`FORMATS`]; `None`
 /// follows the extension), or why there is none.
 fn route(path: &str, format: Option<usize>) -> Result<Route, String> {
+    let ext = extension(path);
+    if FORMATS[DRAWING].extensions.contains(&ext.as_str()) {
+        return Ok(Route::Drawing);
+    }
     let f = format.map(|k| &FORMATS[k]);
     if let Some(f) = f {
         if let Some(reason) = unsupported_reason(f.support) {
             return Err(format!("{}: {reason}", f.name));
         }
     }
-    let ext = extension(path);
     let by_extension = f.is_none_or(|f| f.support == Support::ByExtension);
     // Wavefront OBJ and glTF are not among the listed types; All Files
     // still reads them.
@@ -135,6 +139,7 @@ fn route(path: &str, format: Option<usize>) -> Result<Route, String> {
         Some("IGES") => return Ok(Route::Model(ModelFormat::Iges)),
         Some("Metafile") => return Ok(Route::Wmf),
         Some("SVG") => return Ok(Route::Svg),
+        Some("Drawing") => return Ok(Route::Drawing),
         Some("3D Studio") => return Ok(Route::Tds),
         Some("IFC (*.ifc)") => return Ok(Route::IfcPlan),
         _ => {}
@@ -244,7 +249,7 @@ impl OpenCADStudio {
             .unwrap_or_default();
         self.dialogs.import_dialogs.file = Some(ImportFileState {
             path,
-            format: 0,
+            format: if self.tabs[self.active_tab].is_start { DRAWING } else { 0 },
             search: String::new(),
             only_supported: false,
             y_up: false,
@@ -537,6 +542,16 @@ impl OpenCADStudio {
         recent.truncate(RECENT);
     }
 
+    /// [`route`], as far as the current tab allows: only a drawing can be
+    /// imported from the Start tab.
+    fn route_here(&self, path: &str, format: Option<usize>) -> Result<Route, String> {
+        let route = route(path, format)?;
+        if self.tabs[self.active_tab].is_start && !matches!(route, Route::Drawing) {
+            return Err(crate::t!("No drawing open. Use NEW or OPEN to start a drawing.").into_owned());
+        }
+        Ok(route)
+    }
+
     /// IMPORT on the command line: the file to its importer.
     /// `up` is the axis the file has pointing up, where one was given.
     fn import_routed(
@@ -550,7 +565,7 @@ impl OpenCADStudio {
                 .push_error(&format!("File {path} does not exist."));
             return Task::none();
         }
-        let routed = route(path, format);
+        let routed = self.route_here(path, format);
         if up.is_some()
             && !matches!(routed, Ok(Route::Model(ModelFormat::Step | ModelFormat::Iges)) | Err(_))
         {
@@ -596,6 +611,10 @@ impl OpenCADStudio {
             Ok(Route::Obj) => {
                 self.remember_import(path);
                 self.on_obj_import_path_some(path.into())
+            }
+            Ok(Route::Drawing) => {
+                self.remember_import(path);
+                self.import_drawing(path)
             }
             Err(error) => {
                 self.command_line.push_error(&error);
@@ -697,7 +716,7 @@ impl OpenCADStudio {
                 };
                 let routed = match error {
                     Some(error) => Err(error),
-                    None => route(&path, Some(format)),
+                    None => self.route_here(&path, Some(format)),
                 };
                 match routed {
                     Ok(Route::IfcPlan) => return self.read_ifc_plan(&path),
@@ -747,6 +766,11 @@ impl OpenCADStudio {
                         self.remember_import(&path);
                         self.close_active_modal();
                         return self.on_obj_import_path_some(path.into());
+                    }
+                    Ok(Route::Drawing) => {
+                        self.remember_import(&path);
+                        self.close_active_modal();
+                        return self.import_drawing(&path);
                     }
                 }
             }

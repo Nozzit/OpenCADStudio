@@ -32,6 +32,7 @@
 - A drawing keeps the ids of its objects from its first save as IFCCAD on, and takes an IFCCAD reference before and right after that save. It had to be closed and opened first. A drawing with such a reference can also be inserted, taken a sheet or a layer from, and opened by `--serve` and `--export` (#5888).
 - ETRANSMIT and ARCHIVE pack an IFCCAD drawing as IFCCAD. When a path in it changed, the package held a DWG named `.ifcx` or `.ifccad`, which no program could open (#5888).
 - `File > Export DWG/DXF` (`DWGOUT`) writes a copy for someone else: the drawing keeps its file, its name and its unsaved changes. The `.ifccad` and `.ifcx` drawings it refers to are written along as DWG in a folder beside the copy, `plan-xref` for `plan.dwg`. One window first names what is replaced, what cannot go along and what gets lost.
+- `Import` takes a DWG or DXF and makes a new, unsaved drawing of it, also from the Start tab. The file itself is only read.
 
 ## Fixes
 

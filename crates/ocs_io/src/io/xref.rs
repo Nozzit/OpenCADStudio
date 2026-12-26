@@ -1,7 +1,7 @@
 // XREF resolution — scan a loaded document for external-reference blocks and
 // populate them with geometry from the referenced DWG/DXF files.
 
-use crate::io::held_files::{self, HeldFile};
+use crate::io::held_files::{self, change_references, Held, HeldFile};
 use document::entities::{Block, BlockEnd};
 use document::tables::TableEntry;
 use document::types::{Handle, Vector3};
@@ -5361,6 +5361,45 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// relative on the drawing's first save.
 pub const POINT_CLOUD_KEY: &str = "pointcloud:";
 
+/// Marks the full path of a reference among those made relative on the
+/// drawing's first save.
+const PATH_KEY: &str = "path:";
+
+/// Gives every file that a drawing read from `source` refers to its full path,
+/// for a drawing that no longer belongs to that file. Returns the ones that
+/// were relative, for [`make_relative`] at the drawing's first save.
+pub fn make_absolute(doc: &mut Document, source: &Path) -> Vec<String> {
+    use crate::io::xref_model::{is_relative_path, normalize_lexical, to_pathtype_result, Pathtype};
+    let Some(base) = source.parent() else {
+        return Vec::new();
+    };
+    let is_beside = |path: &str| base.join(path.replace('\\', "/")).is_file();
+    let mut names = Vec::new();
+    change_references(doc, |held, path| {
+        let of_an_application =
+            matches!(&held, Held::File(file) if file.may_come_with_an_application()) && !is_beside(path);
+        if path.is_empty()
+            || path.contains("://")
+            || !is_relative_path(&normalize_lexical(path))
+            || of_an_application
+        {
+            return;
+        }
+        let full = resolve_path(path, base)
+            .map(|found| found.to_string_lossy().into_owned())
+            .or_else(|| to_pathtype_result(path, source, Pathtype::Full).ok());
+        if let Some(full) = full {
+            if !matches!(held, Held::OnScreen) {
+                names.push(format!("{PATH_KEY}{full}"));
+            }
+            *path = full;
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::io::own_folders::wait(doc, base);
+    names
+}
+
 /// Make the named references' paths relative to `host` (their drawing's
 /// first save); a reference that cannot be relative keeps its full path.
 pub fn make_relative(doc: &mut Document, names: &rustc_hash::FxHashSet<String>, host: &Path) {
@@ -5376,6 +5415,22 @@ pub fn make_relative(doc: &mut Document, names: &rustc_hash::FxHashSet<String>, 
         };
         let _ = apply_pathtype(doc, key, crate::io::xref_model::Pathtype::Relative, host);
     }
+    let full: HashSet<&str> = names.iter().filter_map(|name| name.strip_prefix(PATH_KEY)).collect();
+    if full.is_empty() {
+        return;
+    }
+    change_references(doc, |held, path| {
+        use crate::io::xref_model::{to_pathtype_result, Pathtype};
+        if matches!(held, Held::OnScreen) || !full.contains(path.as_str()) {
+            return;
+        }
+        if let Ok(relative) = to_pathtype_result(path, host, Pathtype::Relative) {
+            let found = std::mem::replace(path, relative);
+            if matches!(held, Held::File(HeldFile::PointCloud)) {
+                crate::entities::point_cloud::register_source(path, found.into());
+            }
+        }
+    });
 }
 
 /// Drop from a save copy what resolving each xref merged into the host but

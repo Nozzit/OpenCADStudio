@@ -122,10 +122,50 @@ pub fn set_lamp(doc: &mut Document, lamp: Handle, path: String) {
     }
 }
 
+pub(super) enum Held {
+    /// The path of a referenced drawing.
+    Drawing,
+    File(HeldFile),
+    /// The path a raster image is shown from.
+    OnScreen,
+}
+
+/// Gives every path of a file that `doc` refers to, to change it.
+pub(super) fn change_references(doc: &mut Document, mut change: impl FnMut(Held, &mut String)) {
+    for block in doc.block_records.iter_mut() {
+        if block.flags.is_xref || block.flags.is_xref_overlay {
+            change(Held::Drawing, &mut block.xref_path);
+        }
+    }
+    for (held, path) in doc.objects.values_mut().flat_map(of_object_mut) {
+        change(Held::File(held), path);
+    }
+    for (lamp, path) in of_lamps(doc) {
+        let mut changed = path.clone();
+        change(Held::File(HeldFile::Photometry), &mut changed);
+        if changed != path {
+            set_lamp(doc, lamp, changed);
+        }
+    }
+    let pictures = doc.entities().filter_map(|entity| match entity {
+        EntityType::RasterImage(image) => Some((image.common.handle, image.file_path.clone())),
+        _ => None,
+    });
+    for (picture, path) in pictures.collect::<Vec<_>>() {
+        let mut changed = path.clone();
+        change(Held::OnScreen, &mut changed);
+        if changed != path {
+            if let Some(EntityType::RasterImage(image)) = doc.get_entity_mut(picture) {
+                image.file_path = changed;
+            }
+        }
+    }
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use crate::io::xref::rebase_relative_paths_for_save_as;
+    use crate::io::xref::{make_absolute, make_relative, rebase_relative_paths_for_save_as};
     use document::entities::{Light, LightPhotometricData};
     use document::objects::{ClassObject, ImageBackground, Material, PointCloudDefinition};
 
@@ -157,20 +197,21 @@ mod tests {
         doc
     }
 
-    #[test]
-    fn every_file_beside_the_drawing_follows_a_save_elsewhere() {
-        let root = std::env::temp_dir().join(format!("ocs-held-files-{}", std::process::id()));
-        let [first, second] = ["first", "second"].map(|folder| root.join(folder));
-        std::fs::create_dir_all(first.join("files")).unwrap();
-        let files =
-            ["files/ground.png", "files/sky.png", "files/lamp.ies", "files/scan.las", "brick.jpg"];
-        for file in &files[..4] {
-            std::fs::write(first.join(file), b"x").unwrap();
+    const FILES: [&str; 5] =
+        ["files/ground.png", "files/sky.png", "files/lamp.ies", "files/scan.las", "brick.jpg"];
+
+    /// [`drawing`] in the first of two folders, with its files beside it.
+    fn two_folders(test: &str) -> (std::path::PathBuf, [std::path::PathBuf; 2], Document) {
+        let root = std::env::temp_dir().join(format!("ocs-{test}-{}", std::process::id()));
+        let folders = ["first", "second"].map(|folder| root.join(folder));
+        std::fs::create_dir_all(folders[0].join("files")).unwrap();
+        for file in &FILES[..4] {
+            std::fs::write(folders[0].join(file), b"x").unwrap();
         }
-        let mut doc = drawing(files);
+        (root, folders, drawing(FILES))
+    }
 
-        rebase_relative_paths_for_save_as(&mut doc, &first, &second);
-
+    fn assert_named_from_the_second_folder(doc: &Document) {
         let objects = doc.objects.values().flat_map(of_object);
         let named = objects.chain(doc.entities().filter_map(of_entity));
         let mut named: Vec<&str> = named.map(|(_, path)| path.as_str()).collect();
@@ -185,6 +226,31 @@ mod tests {
                 "brick.jpg"
             ]
         );
+    }
+
+    #[test]
+    fn every_file_beside_the_drawing_follows_a_save_elsewhere() {
+        let (root, [first, second], mut doc) = two_folders("held-files");
+
+        rebase_relative_paths_for_save_as(&mut doc, &first, &second);
+
+        assert_named_from_the_second_folder(&doc);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn every_file_beside_an_imported_drawing_is_found_until_and_after_its_first_save() {
+        let (root, [first, second], mut doc) = two_folders("imported-files");
+
+        let names = make_absolute(&mut doc, &first.join("plan.dwg"));
+
+        assert_eq!(names.len(), 4);
+        let sky = doc.objects.values().flat_map(of_object).find(|(_, path)| path.ends_with("sky.png"));
+        assert!(std::path::Path::new(sky.unwrap().1).is_absolute());
+
+        make_relative(&mut doc, &names.into_iter().collect(), &second.join("new.dwg"));
+
+        assert_named_from_the_second_folder(&doc);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -10,10 +10,10 @@
 //! it is left alone: such a drawing can come from someone else, and must not
 //! have files of this computer copied beside it.
 
-use crate::io::held_files::{self, HeldFile};
+use crate::io::held_files::{change_references, Held, HeldFile};
 use crate::io::xref_model::{to_pathtype_result, Pathtype};
 use document::objects::{ObjectType, XRecordValue};
-use document::{Document, EntityType, Handle};
+use document::{Document, Handle};
 use std::io::{self, BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 
@@ -111,6 +111,16 @@ pub fn carry(doc: &mut Document, old_base: Option<&Path>, file: &Path) -> Carrie
     carried
 }
 
+/// Lets the own folders of `doc`, read from a file in `folder` that it no longer
+/// belongs to, wait for its first save. The drawing can come from someone else,
+/// so a full path in it is no folder of its own.
+pub(super) fn wait(doc: &mut Document, folder: &Path) {
+    for (record, named) in named(doc) {
+        let waiting = if is_bare_name(&named) { folder.join(named) } else { PathBuf::new() };
+        name(doc, record, waiting.to_string_lossy().into_owned());
+    }
+}
+
 /// Lets `doc`, now at `file`, refer to its own folders where `carried` has
 /// them.
 pub fn settle(doc: &mut Document, carried: &Carried, file: &Path) {
@@ -180,46 +190,6 @@ fn name(doc: &mut Document, record: Handle, folder: String) {
     };
     if let Some(entry) = record.entries.iter_mut().find(|entry| entry.code == 1) {
         entry.value = XRecordValue::String(folder);
-    }
-}
-
-enum Held {
-    /// The path of a referenced drawing.
-    Drawing,
-    File(HeldFile),
-    /// The path a raster image is shown from.
-    OnScreen,
-}
-
-/// Gives every path of a file that `doc` refers to, to change it.
-fn change_references(doc: &mut Document, mut change: impl FnMut(Held, &mut String)) {
-    for block in doc.block_records.iter_mut() {
-        if block.flags.is_xref || block.flags.is_xref_overlay {
-            change(Held::Drawing, &mut block.xref_path);
-        }
-    }
-    for (held, path) in doc.objects.values_mut().flat_map(held_files::of_object_mut) {
-        change(Held::File(held), path);
-    }
-    for (lamp, path) in held_files::of_lamps(doc) {
-        let mut changed = path.clone();
-        change(Held::File(HeldFile::Photometry), &mut changed);
-        if changed != path {
-            held_files::set_lamp(doc, lamp, changed);
-        }
-    }
-    let pictures = doc.entities().filter_map(|entity| match entity {
-        EntityType::RasterImage(image) => Some((image.common.handle, image.file_path.clone())),
-        _ => None,
-    });
-    for (picture, path) in pictures.collect::<Vec<_>>() {
-        let mut changed = path.clone();
-        change(Held::OnScreen, &mut changed);
-        if changed != path {
-            if let Some(EntityType::RasterImage(image)) = doc.get_entity_mut(picture) {
-                image.file_path = changed;
-            }
-        }
     }
 }
 
@@ -457,6 +427,27 @@ mod tests {
 
         assert_eq!(refers_to(&mut doc), [key.as_str(), "x.jpg", "y.jpg"]);
         assert_eq!(std::fs::read_dir(&new).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_imported_drawing_gets_its_folder_and_nothing_from_a_full_path() {
+        let root = tempfile::tempdir().unwrap();
+        let [old, new, private] = ["old", "new", "private"].map(|name| root.path().join(name));
+        write(&old.join("plan_GIS/photo.jpg"), "photo");
+        write(&private.join("key.txt"), "secret");
+        std::fs::create_dir_all(&new).unwrap();
+        let key = full(private.join("key.txt"));
+        let private = private.to_string_lossy();
+        for (folder, taken) in [("plan_GIS", vec!["new_plan_GIS"]), (&*private, vec![])] {
+            let mut doc = drawing(folder, ["plan_GIS/photo.jpg", &key, "https://example.org/y.jpg"]);
+
+            crate::io::xref::make_absolute(&mut doc, &old.join("plan.dwg"));
+            carry(&mut doc, None, &new.join("new.dwg"));
+
+            let copied = std::fs::read_dir(&new).unwrap().map(|entry| entry.unwrap().file_name());
+            assert_eq!(copied.collect::<Vec<_>>(), taken);
+            let _ = std::fs::remove_dir_all(new.join("new_plan_GIS"));
+        }
     }
 
     #[test]
