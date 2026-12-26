@@ -402,6 +402,30 @@ mod tests {
     }
 
     #[test]
+    fn an_exported_copy_gets_the_folder_too() {
+        let root = tempfile::tempdir().unwrap();
+        let [old, new] = ["old", "new"].map(|name| root.path().join(name));
+        write(&old.join("plan_GIS/photo.jpg"), "photo");
+        std::fs::create_dir_all(&new).unwrap();
+        let doc = drawing("plan_GIS", ["plan_GIS/photo.jpg", "x.jpg", "y.jpg"]);
+        let copy = new.join("copy.dwg");
+
+        crate::io::export_references::PreparedExport::new(
+            doc,
+            None,
+            Some(&old.join("plan.ifcx")),
+            copy.clone(),
+            document::DxfVersion::AC1032,
+        )
+        .write(false)
+        .unwrap();
+
+        assert!(new.join("plan_GIS/photo.jpg").is_file());
+        let mut written = crate::io::load_file(&copy).unwrap();
+        assert!(refers_to(&mut written).contains(&"plan_GIS/photo.jpg".to_owned()));
+    }
+
+    #[test]
     fn a_waiting_folder_gives_the_files_in_use_and_the_name_of_the_drawing() {
         let root = tempfile::tempdir().unwrap();
         let waiting = root.path().join("drafts/7/GIS");

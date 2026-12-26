@@ -392,6 +392,8 @@ pub enum ModalKind {
     AecDropWarning,
     /// A converter would drop part of the drawing on save.
     ConversionLoss,
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportReferences,
     IfccadAlphaWarning,
     #[cfg(not(target_arch = "wasm32"))]
     FileInUse,
@@ -937,7 +939,7 @@ impl ModalKind {
             | K::DataExtractionUnsaved
             | K::ServerPrompt => ToolScope::App,
             #[cfg(not(target_arch = "wasm32"))]
-            K::FileInUse | K::ExternalChange => ToolScope::App,
+            K::FileInUse | K::ExternalChange | K::ExportReferences => ToolScope::App,
             #[cfg(target_arch = "wasm32")]
             K::AutosaveRestore => ToolScope::App,
             _ => ToolScope::Document,
@@ -975,7 +977,7 @@ impl ModalKind {
             | K::DataExtractionUnsaved
             | K::ServerPrompt => true,
             #[cfg(not(target_arch = "wasm32"))]
-            K::FileInUse | K::ExternalChange => true,
+            K::FileInUse | K::ExternalChange | K::ExportReferences => true,
             _ => false,
         }
     }
@@ -1374,9 +1376,15 @@ pub enum SaveMsg {
     /// The window for a DWG or DXF copy (DWGOUT).
     #[cfg(not(target_arch = "wasm32"))]
     Export,
+    /// The copy and the drawings it refers to are converted, not written.
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportReady(Box<crate::io::export_references::PreparedExport>, bool),
+    /// The answer to what the export asked about those drawings.
+    #[cfg(not(target_arch = "wasm32"))]
+    ExportConfirmed,
     /// The copy was written, or why it was not.
     #[cfg(not(target_arch = "wasm32"))]
-    Exported(std::path::PathBuf, Result<(), String>),
+    Exported(std::path::PathBuf, Result<Vec<crate::io::own_folders::Carried>, String>),
     /// Retry the failed save after the other application releases the file.
     #[cfg(not(target_arch = "wasm32"))]
     FileInUseRetry,

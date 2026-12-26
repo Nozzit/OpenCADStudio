@@ -355,6 +355,10 @@ impl OpenCADStudio {
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_modal == Some(ExportReferences) {
+            self.pending.pending_export = None;
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;

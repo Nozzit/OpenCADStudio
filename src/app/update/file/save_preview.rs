@@ -60,6 +60,12 @@ impl OpenCADStudio {
             return task;
         }
         if let Some(session) = &tab.ifccad_session {
+            #[cfg(not(target_arch = "wasm32"))]
+            let session = &if self.save_dialog.exporting {
+                crate::io::export_references::session_for_export(Some(session), doc).unwrap_or_default()
+            } else {
+                session.clone()
+            };
             self.save_dialog.preview.error = session.check_destination(doc, ext).err();
         }
         let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
