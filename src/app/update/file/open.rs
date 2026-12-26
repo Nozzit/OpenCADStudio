@@ -504,6 +504,11 @@ impl OpenCADStudio {
 
         self.prepare_native_save(i);
         let mut snapshot = self.tabs[i].document_for_save();
+        let first_save = self.tabs[i].current_path.is_none();
+        if first_save {
+            let relative = &self.tabs[i].xref_relative_on_save;
+            crate::io::xref::make_relative(&mut snapshot, relative, &path);
+        }
         // A Save As renames the drawing, but the save event above evaluated
         // the name-reporting fields against the path it was opened from. Stamp
         // the destination into the snapshot and re-evaluate there, so the
@@ -543,6 +548,11 @@ impl OpenCADStudio {
 
         if set_current_path {
             ocs_save::IfccadSession::adopt(&mut self.tabs[i].ifccad_session, session);
+            if first_save {
+                let relative = std::mem::take(&mut self.tabs[i].xref_relative_on_save);
+                let document = &mut self.tabs[i].scene.session.document;
+                crate::io::xref::make_relative(document, &relative, &path);
+            }
             self.tabs[i].current_path = Some(path.clone());
             self.tabs[i].scene.session.document.version = version;
             if path_changed {
