@@ -256,6 +256,8 @@ impl OpenCADStudio {
             Some(K::AssocPrompt) => crate::tr!("modal", "default-application"),
             Some(K::AecDropWarning) => crate::tr!("modal", "save-warning"),
             Some(K::ConversionLoss) => crate::tr!("modal", "save-warning"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(K::ExportReferences) => crate::t!("Export DWG/DXF").into_owned(),
             Some(K::IfccadAlphaWarning) => crate::tr!("ifccad-ui", "alpha-title"),
             #[cfg(not(target_arch = "wasm32"))]
             Some(K::FileInUse) => crate::tr!("modal", "unable-save"),
@@ -2228,6 +2230,10 @@ impl OpenCADStudio {
                     conversion_loss_dialog_window(&self.save_warnings.conversion_losses, &target, flow)
                 })
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            super::super::ModalKind::ExportReferences => sized_flow(ex, 640, 480, |flow| {
+                export_references_window(self.pending.pending_export.as_ref(), flow)
+            }),
             super::super::ModalKind::IfccadAlphaWarning => sized_flow(ex, 600, 480, |flow| {
                 ifccad_alpha_dialog(&self.save_warnings.conversion_losses, flow)
             }),
@@ -3338,6 +3344,56 @@ fn conversion_loss_dialog_window<'a>(
             ],
         ]
         .spacing(0)
+        .width(sizing.width)
+        .height(sizing.height),
+    )
+    .style(dialog_body_style)
+    .center_x(sizing.width)
+    .center_y(sizing.height)
+    .padding([24, 28])
+    .into()
+}
+
+/// What the export asks before it writes the drawings it refers to.
+#[cfg(not(target_arch = "wasm32"))]
+fn export_references_window<'a>(
+    pending: Option<&'a super::super::PendingExport>,
+    sizing: crate::ui::modal::ModalSizing,
+) -> Element<'a, Message> {
+    let mut parts = column![].spacing(4).padding(iced::Padding {
+        right: 14.0,
+        bottom: 1.0,
+        ..iced::Padding::ZERO
+    });
+    for (heading, lines) in pending.iter().flat_map(|pending| &pending.questions) {
+        parts = parts.push(text(heading.as_str()).size(13));
+        for line in lines {
+            parts = parts.push(
+                text(format!("• {line}"))
+                    .size(12)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            );
+        }
+        parts = parts.push(Space::new().height(8));
+    }
+    let leaves_out = pending.is_some_and(|pending| !pending.export.left_out.is_empty());
+    let (label, style): (_, fn(&Theme, button::Status) -> button::Style) = if leaves_out {
+        (t!("Export without them"), button::warning)
+    } else {
+        (t!("Export"), button::primary)
+    };
+    container(
+        column![
+            iced::widget::scrollable(parts)
+                .width(sizing.width)
+                .height(sizing.height),
+            Space::new().height(20),
+            row![
+                dialog_button(label, Message::Save(SaveMsg::ExportConfirmed), style),
+                Space::new().width(8),
+                dialog_button(t!("Cancel"), Message::CloseModal, button::secondary),
+            ],
+        ]
         .width(sizing.width)
         .height(sizing.height),
     )

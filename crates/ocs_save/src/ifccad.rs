@@ -1,7 +1,7 @@
 //! IFCCAD filename aliases and context for failed production IFCX reads.
 //! Diagnostic inspection never accepts a file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use document::{Document, Error, Format, Loss};
@@ -26,6 +26,9 @@ pub struct IfccadSession(
     // Set on a writer snapshot only. A preview is not permission to drop
     // additional data discovered after preparing the destination.
     Option<Vec<String>>,
+    // Set on the snapshot of an export: these references point to a DWG that is
+    // written along, no longer to their own source.
+    Arc<BTreeSet<document::Handle>>,
 );
 
 /// Explicit browser choice, scoped to one open drawing and stored locator.
@@ -69,6 +72,10 @@ impl IfccadSession {
         let context = document::IfccadRoundtripContext::for_document(doc).map_err(|error| error.to_string())?;
         session.get_or_insert_with(Default::default).0 = Arc::new(Mutex::new(Some(Arc::new(context))));
         Ok(())
+    }
+
+    pub fn set_converted_references(&mut self, references: impl IntoIterator<Item = document::Handle>) {
+        self.6 = Arc::new(references.into_iter().collect());
     }
 
     pub fn set_reviewed_losses(&mut self, messages: Vec<String>) {
@@ -220,7 +227,7 @@ impl IfccadSession {
             .block_records
             .iter()
             .filter_map(|r| {
-                if !r.flags.is_xref {
+                if !r.flags.is_xref || self.6.contains(&r.handle) {
                     return None;
                 }
                 Some(
@@ -241,7 +248,7 @@ impl IfccadSession {
                 continue;
             }
             if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
-                return Err(needs_a_dwg(&source.name));
+                return Err(needs_a_dwg(&source.name, source.source.format()));
             }
             let base_point = source
                 .source
@@ -349,10 +356,10 @@ impl IfccadSession {
             "dxf" | "dwg" | "dwt" | "dws"
         ) {
             self.check_cad_plot_style_bindings(doc)?;
-            for record in doc.block_records.iter().filter(|r| r.flags.is_xref) {
+            for record in doc.block_records.iter().filter(|r| r.flags.is_xref && !self.6.contains(&r.handle)) {
                 if let Some(source) = self.external_source(record.handle) {
                     if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
-                        return Err(needs_a_dwg(&source.name));
+                        return Err(needs_a_dwg(&source.name, source.source.format()));
                     }
                 }
             }
@@ -480,6 +487,7 @@ pub fn read_ifccad_for_edit(
         Default::default(),
         Some(storage),
         None,
+        Default::default(),
     ));
     Ok((
         super::external_read_outcome(outcome.document, outcome.losses),
@@ -515,13 +523,17 @@ pub fn check_cad_references(doc: &Document) -> Result<(), String> {
     }
     let mut references = doc.block_records.iter().filter(|r| r.flags.is_xref || r.flags.is_xref_overlay);
     match references.find(|record| is_ifccad(&record.xref_path)) {
-        Some(record) => Err(needs_a_dwg(&record.name)),
+        Some(record) => Err(needs_a_dwg(&record.name, IfccadExternalSourceFormat::Ifccad)),
         None => Ok(()),
     }
 }
 
-fn needs_a_dwg(reference: &str) -> String {
-    format!("XREF {reference}: convert the external source to DWG before CAD export")
+fn needs_a_dwg(reference: &str, format: IfccadExternalSourceFormat) -> String {
+    if format == IfccadExternalSourceFormat::Ifccad && cfg!(not(target_arch = "wasm32")) {
+        format!("XREF {reference} is an IFCCAD drawing, and a DWG or DXF cannot refer to one. Export DWG/DXF (DWGOUT) writes it along as DWG.")
+    } else {
+        format!("XREF {reference}: convert the external source to DWG before CAD export")
+    }
 }
 
 /// Application filenames; the underlying IFCX codec and file contents stay unchanged.

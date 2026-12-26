@@ -18,6 +18,7 @@ automation:new
 automation:open
 automation:save
 automation:run SAVEAS
+automation:run DWGOUT
 control:new
 control:save
 

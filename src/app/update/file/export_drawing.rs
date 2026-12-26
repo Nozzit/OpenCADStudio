@@ -1,8 +1,10 @@
 //! `DWGOUT`: a DWG or DXF copy of the drawing for someone else. The drawing
 //! keeps its file, its name, its recovery copy and its unsaved mark.
 use super::*;
+use crate::app::PendingExport;
+use crate::io::export_references::PreparedExport;
 use crate::ui::messages::SaveMsg;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn is_exchange_format(ext: &str) -> bool {
     matches!(ext, "dwg" | "dxf")
@@ -69,18 +71,18 @@ impl OpenCADStudio {
                 return self.ask_export_again(&path);
             }
         }
-        self.export_drawing(i, path, version)
+        self.export_drawing(i, path, version, true)
     }
 
     /// Shows the window again with the name and the folder the user chose.
-    fn ask_export_again(&mut self, path: &std::path::Path) -> Task<Message> {
+    fn ask_export_again(&mut self, path: &Path) -> Task<Message> {
         let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         self.save_dialog.save_dialog_filename = match path.extension() {
             Some(own) if own.eq_ignore_ascii_case(ext) => name.into_owned(),
             _ => format!("{name}.{ext}"),
         };
-        self.save_dialog.typed_folder = path.parent().map(std::path::Path::to_path_buf);
+        self.save_dialog.typed_folder = path.parent().map(Path::to_path_buf);
         self.save_dialog.preview.confirmed = false;
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         Task::none()
@@ -92,9 +94,9 @@ impl OpenCADStudio {
         if self.lifecycle.read_only {
             return self.open_export_dialog();
         }
-        let mut path = PathBuf::from(name);
+        let mut path = std::path::absolute(name).unwrap_or_else(|_| name.into());
         if !crate::io::names_save_format(&path) {
-            path = format!("{name}.dwg").into();
+            path.as_mut_os_string().push(".dwg");
         }
         let ext = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         if !is_exchange_format(&ext) {
@@ -106,54 +108,145 @@ impl OpenCADStudio {
         for loss in self.conversion_losses_to_confirm(i, &ext, version).unwrap_or_default() {
             self.command_line.push_error(&loss);
         }
-        self.export_drawing(i, path, version)
+        self.export_drawing(i, path, version, false)
     }
 
+    /// Converts the drawing and the IFCCAD drawings it refers to. With `ask` a
+    /// window asks what has to be known before they are written.
     pub(in crate::app) fn export_drawing(
         &mut self,
         i: usize,
         path: PathBuf,
         version: document::DxfVersion,
+        ask: bool,
     ) -> Task<Message> {
-        use crate::io::edit_lock::{EditLease, EditLeaseError};
-        let lease = if self.tab_showing(&path).is_some() {
-            Err(crate::tf!("{} is open. Choose another name.", path.display()).into_owned())
-        } else {
-            match EditLease::acquire(&path) {
-                Ok(lease) => Ok(Some(lease)),
-                Err(EditLeaseError::Locked(error)) => Err(error),
-                Err(EditLeaseError::Unavailable(_)) => Ok(None),
-            }
-        };
-        let lease = match lease {
-            Ok(lease) => lease,
-            Err(error) => {
-                self.on_exported(path, Err(error));
-                return Task::none();
-            }
-        };
+        if self.refuse_export_over_open_drawing(&path) {
+            return Task::none();
+        }
         self.prepare_snapshot_save(i);
         let tab = &self.tabs[i];
         let mut copy = tab.document_for_save();
-        match tab.current_path.as_deref().and_then(std::path::Path::parent) {
-            None => crate::io::xref::make_relative(&mut copy, &tab.xref_relative_on_save, &path),
-            Some(old) => {
-                if let Some(new) = path.parent().filter(|new| *new != old) {
-                    crate::io::xref::rebase_relative_paths_for_save_as(&mut copy, old, new);
-                }
-            }
+        let own_file = tab.current_path.as_deref();
+        if own_file.is_none() {
+            crate::io::xref::make_relative(&mut copy, &tab.xref_relative_on_save, &path);
         }
+        let base = own_file.unwrap_or(&path).parent().unwrap_or(Path::new("")).to_path_buf();
         let session = tab.ifccad_session.clone();
-        let backup = self.prefs.backup_on_save;
         let target = path.clone();
-        let write = move || {
-            let _lease = lease;
-            crate::io::save_owned_as_version_atomic(
-                copy, &target, version, backup, None, None, true, false, None, session.as_ref(),
-            )
+        let prepare = move || PreparedExport::new(copy, session.as_ref(), &base, target, version);
+        Task::perform(native_save_worker(prepare), move |prepared| {
+            Message::Save(match prepared {
+                Ok(export) => SaveMsg::ExportReady(Box::new(export), ask),
+                Err(error) => SaveMsg::Exported(path.clone(), Err(error.to_string())),
+            })
+        })
+    }
+
+    fn refuse_export_over_open_drawing(&mut self, path: &Path) -> bool {
+        let open = self.tab_showing(path).is_some();
+        if open {
+            let error = crate::tf!("{} is open. Choose another name.", path.display()).into_owned();
+            self.on_exported(path.to_path_buf(), Err(error));
+        }
+        open
+    }
+
+    pub(in crate::app) fn on_export_ready(&mut self, export: PreparedExport, ask: bool) -> Task<Message> {
+        let open = export
+            .drawings
+            .iter()
+            .map(|drawing| drawing.path.clone())
+            .find(|path| self.tab_showing(path).is_some());
+        if open.is_some_and(|path| self.refuse_export_over_open_drawing(&path)) {
+            return Task::none();
+        }
+        if let Some(reason) = &export.refusal {
+            self.on_exported(export.path.clone(), Err(reason.clone()));
+            return Task::none();
+        }
+        let left_out: Vec<String> = export
+            .left_out
+            .iter()
+            .map(|(name, reason)| format!("{name}: {reason}"))
+            .collect();
+        if !ask && !left_out.is_empty() {
+            self.on_exported(export.path, Err(left_out.join("; ")));
+            return Task::none();
+        }
+        if !ask && export.path.exists() {
+            let name = export.path.display();
+            self.command_line.push_warning(crate::tf!("{name} is replaced.").as_ref());
+        }
+        let elsewhere = export
+            .found_elsewhere
+            .iter()
+            .map(|(stored, used)| format!("{stored} → {}", used.display()))
+            .collect();
+        let unsaved = export
+            .drawings
+            .iter()
+            .filter(|drawing| self.tab_showing(&drawing.source).is_some_and(|i| self.tabs[i].dirty))
+            .map(|drawing| drawing.source.display().to_string())
+            .collect();
+        let losses = export
+            .drawings
+            .iter()
+            .flat_map(|drawing| {
+                let name = drawing.source.file_name().unwrap_or_default().to_string_lossy();
+                drawing.losses.iter().map(move |loss| format!("{name}: {loss}"))
+            })
+            .collect();
+        let folder = export.folder.display();
+        let mut questions = vec![
+            (
+                crate::t!("These references cannot go along. The export names them as not found:").into_owned(),
+                left_out,
+            ),
+            (
+                crate::t!("These references were not found where the drawing names them. Another file with that name goes along:")
+                    .into_owned(),
+                elsewhere,
+            ),
+            (
+                crate::t!("These drawings are open with unsaved changes. The export has what is on disk:")
+                    .into_owned(),
+                unsaved,
+            ),
+            (crate::t!("A DWG cannot keep the following, so it will be lost:").into_owned(), losses),
+            (crate::tf!("These files in {folder} are replaced:").into_owned(), export.replaced()),
+        ];
+        questions.retain(|(_, lines)| !lines.is_empty());
+        if questions.is_empty() {
+            return self.write_export(export);
+        }
+        if ask {
+            self.pending.pending_export = Some(PendingExport { export, questions });
+            self.active_modal = Some(crate::app::ModalKind::ExportReferences);
+            return Task::none();
+        }
+        for (heading, lines) in questions {
+            self.command_line.push_warning(&format!("{heading} {}", lines.join("; ")));
+        }
+        self.write_export(export)
+    }
+
+    pub(in crate::app) fn on_export_confirmed(&mut self) -> Task<Message> {
+        let pending = self.pending.pending_export.take();
+        self.close_active_modal();
+        let Some(PendingExport { export, .. }) = pending else {
+            return Task::none();
         };
-        Task::perform(native_save_worker(write), move |result| {
-            let result = result.and_then(|written| written).map_err(|error| error.to_string());
+        for (name, reason) in &export.left_out {
+            self.command_line.push_warning(&format!("{name}: {reason}"));
+        }
+        self.write_export(export)
+    }
+
+    fn write_export(&mut self, export: PreparedExport) -> Task<Message> {
+        let backup = self.prefs.backup_on_save;
+        let path = export.path.clone();
+        Task::perform(native_save_worker(move || export.write(backup)), move |result| {
+            let result = result.map_err(|error| error.to_string()).and_then(|written| written);
             Message::Save(SaveMsg::Exported(path.clone(), result))
         })
     }

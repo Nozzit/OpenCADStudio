@@ -1,6 +1,25 @@
 use crate::app::{ModalKind, OpenCADStudio};
 use crate::ui::messages::SaveMsg;
+use document::entities::{Circle, EntityType};
+use document::types::Vector3;
+use document::{Document, DxfVersion};
 use std::path::Path;
+
+pub(super) fn write(path: &Path, reference: Option<&str>) {
+    let mut doc = Document::new();
+    doc.add_entity(EntityType::Circle(Circle::from_center_radius(Vector3::ZERO, 2.0)))
+        .unwrap();
+    if let Some(reference) = reference {
+        let mut block = document::tables::BlockRecord::new("PART");
+        block.handle = doc.allocate_handle();
+        block.flags.is_xref = true;
+        block.xref_path = reference.to_string();
+        doc.block_records.add(block).unwrap();
+        let insert = document::entities::Insert::new("PART", Vector3::ZERO);
+        doc.add_entity(EntityType::Insert(insert)).unwrap();
+    }
+    crate::io::save_copy(&doc, path, DxfVersion::AC1032, false, None).unwrap();
+}
 
 fn project(folder: &Path) -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
@@ -74,8 +93,32 @@ fn an_export_does_not_write_over_an_open_drawing() {
     app.active_tab = i;
     let before = std::fs::read(&open).unwrap();
     let version = document::DxfVersion::AC1032;
-    let task = app.export_drawing(i, open.clone(), version);
+    let task = app.export_drawing(i, open.clone(), version, true);
     app.drive_headless_task(task).unwrap();
     assert_eq!(std::fs::read(&open).unwrap(), before);
     assert!(app.command_line.last_error.is_some());
+}
+
+#[test]
+fn an_export_does_not_write_over_a_drawing_that_the_drawing_refers_to() {
+    for extension in ["dwg", "dxf"] {
+        for stored in ["site", "moved/site"] {
+            let folder = tempfile::tempdir().unwrap();
+            let site = folder.path().join(format!("site.{extension}"));
+            let plan = folder.path().join("plan.dwg");
+            write(&site, None);
+            write(&plan, Some(&format!("{stored}.{extension}")));
+            let before = std::fs::read(&site).unwrap();
+            let mut app = OpenCADStudio::new_for_test();
+            let opened = app.automation_op(&serde_json::json!({"op": "open", "path": plan}).to_string());
+            assert_eq!(opened["ok"], true, "{opened}");
+            let line = format!("DWGOUT {}", site.display());
+            app.automation_op(&serde_json::json!({"op": "run", "cmd": line}).to_string());
+            assert!(std::fs::read(&site).unwrap() == before, "typed: {stored}.{extension}");
+            let task = app.export_drawing(app.active_tab, site.clone(), DxfVersion::AC1032, true);
+            app.drive_headless_task(task).unwrap();
+            assert!(std::fs::read(&site).unwrap() == before, "window: {stored}.{extension}");
+            assert!(app.pending.pending_export.is_none() && app.command_line.last_error.is_some());
+        }
+    }
 }

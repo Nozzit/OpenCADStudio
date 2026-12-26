@@ -329,7 +329,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `DWFADJUST` | — | Adjusts a DWF underlay. † |
 | `DWFATTACH` | — | Menu: DWF Underlay.... |
 | `DWFCLIP` | — | Clips a DWF underlay. † |
-| `DWGOUT` | — | Writes a DWG or DXF copy; the drawing keeps its own file. |
+| `DWGOUT` | — | Writes a DWG or DXF copy; the drawing keeps its own file. References to .ifccad and .ifcx drawings are written along as DWG. |
 | `EXPORT` | `EXP` | Menu: Export.... |
 | `EXPORTPDF` | `EPDF` | Exports the drawing to PDF. † |
 | `EXPORTSTEP` | — | Exports solids to a STEP file. † |

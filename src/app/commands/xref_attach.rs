@@ -1164,6 +1164,8 @@ mod xref_attach_read_tests {
     use crate::ui::messages::TabMsg;
     use super::*;
     use glam::DVec3;
+    #[cfg(not(target_arch = "wasm32"))]
+    use std::path::Path;
 
     /// An app with a saved source drawing (one line) and a new host drawing
     /// as the current tab; the source's path.
@@ -1304,6 +1306,154 @@ mod xref_attach_read_tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn project(path: &Path, sources: &[&Path]) -> OpenCADStudio {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.prefs.default_save_format = "IFCX".into();
+        app.prefs.default_save_format_chosen = true;
+        let i = app.active_tab;
+        app.automation_op(r#"{"op":"run","cmd":"CIRCLE 5,5 2"}"#);
+        for source in sources {
+            let (request, entity) = attach(&source.to_string_lossy());
+            app.place_xref_attach(i, request, entity, None);
+        }
+        assert_eq!(references(&app, i), sources.len());
+        app.save_tab_synchronously_protected(i, path.to_path_buf(), true).unwrap();
+        app
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn export(app: &mut OpenCADStudio, path: &Path, ask: bool) -> Vec<Vec<String>> {
+        if ask {
+            let version = document::DxfVersion::AC1032;
+            let task = app.export_drawing(app.active_tab, path.to_path_buf(), version, true);
+            app.drive_headless_task(task).unwrap();
+        } else {
+            let line = format!("DWGOUT {}", path.display());
+            app.automation_op(&serde_json::json!({"op": "run", "cmd": line}).to_string());
+        }
+        let pending = app.pending.pending_export.as_ref();
+        pending.map_or(Vec::new(), |pending| pending.questions.iter().map(|(_, lines)| lines.clone()).collect())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn press(app: &mut OpenCADStudio, key: &str) -> Task<Message> {
+        app.update(Message::Shortcut(crate::ui::window::shortcuts::ShortcutMsg::Pressed(key.into())))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn dwg_files(folder: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|extension| extension == "dwg"))
+            .map(|path| (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(&path).unwrap()))
+            .collect();
+        files.sort();
+        files
+    }
+
+    /// `plan` refers to `a/part`, which refers to `b/part`, to `b/wall` and back
+    /// to `plan`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_export_takes_the_ifccad_references_along_as_dwg() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(folder.path()).unwrap();
+        let (plan, a, b) = (root.join("plan.ifcx"), root.join("a/part.ifcx"), root.join("b/part.ifcx"));
+        let wall = root.join("b/wall.ifcx");
+        project(&b, &[]);
+        project(&wall, &[]);
+        project(&plan, &[]);
+        project(&a, &[&b, &wall, &plan]);
+        let mut app = project(&plan, &[&a]);
+        app.automation_op(r#"{"op":"run","cmd":"CIRCLE 9,9 1"}"#);
+        let originals = [&plan, &a, &b].map(|path| std::fs::read(path).unwrap());
+        let (out, along) = (root.join("For them/plan.dwg"), root.join("For them/plan-xref"));
+        std::fs::create_dir(root.join("For them")).unwrap();
+
+        let plan_name = plan.display().to_string();
+        assert_eq!(export(&mut app, &out, true), [[plan_name.clone()]], "its unsaved circle is not in the copy of plan");
+        assert!(!out.exists() && !along.exists(), "nothing is written before the answer");
+        let task = press(&mut app, "ENTER");
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.command_line.last_error, None);
+
+        let written = dwg_files(&along);
+        let names: Vec<_> = written.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["part.dwg", "part_2.dwg", "plan.dwg", "wall.dwg"]);
+        let paths = |file: &Path| {
+            let read = crate::io::load_file(file).unwrap();
+            let mut paths: Vec<_> = read
+                .block_records
+                .iter()
+                .filter(|record| record.flags.is_xref)
+                .map(|record| record.xref_path.replace('\\', "/").trim_start_matches("./").to_string())
+                .collect();
+            paths.sort();
+            paths
+        };
+        assert_eq!(paths(&out), ["plan-xref/part.dwg"]);
+        assert_eq!(paths(&along.join("part.dwg")), ["part_2.dwg", "plan.dwg", "wall.dwg"]);
+        assert_eq!(paths(&along.join("plan.dwg")), ["part.dwg"]);
+        let mut reader = OpenCADStudio::new_for_test();
+        let opened = reader.automation_op(&serde_json::json!({"op": "open", "path": out}).to_string());
+        assert_eq!(opened["ok"], true, "{opened}");
+        assert_eq!(reader.tabs[reader.active_tab].xref_missing, 0);
+
+        let mut asked = export(&mut app, &out, true);
+        asked[1].sort();
+        let all = ["part.dwg", "part_2.dwg", "plan.dwg", "wall.dwg"].map(String::from).to_vec();
+        assert_eq!(asked, [vec![plan_name.clone()], all]);
+        let _ = press(&mut app, "ESCAPE");
+        assert!(app.pending.pending_export.is_none() && app.active_modal.is_none());
+        assert_eq!(dwg_files(&along), written, "cancelled");
+        let mut answer = project(&root.join("answer.ifcx"), &[&along.join("part_2.dwg"), &a]);
+        let replaced = export(&mut answer, &out, true).pop().unwrap();
+        assert!(!replaced.contains(&"part_2.dwg".into()), "{replaced:?}: the drawing refers to that DWG itself");
+        let _ = press(&mut answer, "ESCAPE");
+        let mut outer = project(&root.join("outer.ifcx"), &[&root.join("answer.ifcx")]);
+        for app in [&mut answer, &mut outer] {
+            for ask in [true, false] {
+                assert!(export(app, &along.join("part_2.dwg"), ask).is_empty());
+                assert_eq!(dwg_files(&along), written, "the drawing, or one it refers to, needs that DWG");
+            }
+        }
+
+        std::fs::remove_file(&wall).unwrap();
+        let main = std::fs::read(&out).unwrap();
+        assert!(export(&mut app, &out, false).is_empty());
+        assert!(app.command_line.last_error.is_some());
+        assert_eq!((dwg_files(&along), std::fs::read(&out).unwrap()), (written, main), "refused as a whole");
+        assert_eq!(export(&mut app, &out, true).len(), 3);
+        let _ = press(&mut app, "ENTER");
+        assert!(app.pending.pending_export.is_some(), "Enter does not leave a reference behind");
+        let task = app.on_export_confirmed();
+        app.drive_headless_task(task).unwrap();
+        let left_out = paths(&along.join("part.dwg"));
+        assert_eq!(left_out.len(), 3);
+        assert!(left_out.iter().any(|path| !along.join(path).exists()), "{left_out:?}");
+
+        assert_eq!([&plan, &a, &b].map(|path| std::fs::read(path).unwrap()), originals);
+        assert!(app.tabs[app.active_tab].dirty);
+        assert_eq!(app.tabs[app.active_tab].current_path.as_deref(), Some(plan.as_path()));
+
+        project(&wall, &[]);
+        std::fs::remove_file(&b).unwrap();
+        let elsewhere = format!("{} → {}", b.display(), a.display());
+        assert_eq!(export(&mut app, &out, true)[0], [elsewhere.clone()]);
+        let _ = press(&mut app, "ESCAPE");
+        assert!(export(&mut app, &out, false).is_empty());
+        let said = app.command_line.history_plain_text();
+        let replaced = format!("{} is replaced.", out.display());
+        for line in [elsewhere.as_str(), &replaced, "part.dwg", "plan.dwg", "wall.dwg"] {
+            assert!(said.contains(line), "{line} is not in {said}");
+        }
+    }
+
     /// A drawing that starts as IFCX takes a reference of any format, before
     /// its first save and right after it, without being opened again.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1343,7 +1493,7 @@ mod xref_attach_read_tests {
         let read = crate::io::load_file(&path).unwrap();
         assert_eq!(read.block_records.iter().filter(|record| record.flags.is_xref).count(), 2);
         let dwg = folder.path().join("plan.dwg");
-        assert!(crate::io::save(&read, &dwg).unwrap_err().contains("convert the external source to DWG"));
+        assert!(crate::io::save(&read, &dwg).unwrap_err().contains("Export DWG/DXF (DWGOUT)"));
         assert_eq!(crate::app::export_headless(&path, &dwg, None, false), 1);
         assert!(!dwg.exists());
 

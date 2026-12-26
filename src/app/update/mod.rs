@@ -353,6 +353,10 @@ impl OpenCADStudio {
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_modal == Some(ExportReferences) {
+            self.pending.pending_export = None;
+        }
         if self.active_modal == Some(IfccadAlphaWarning) {
             self.pending.pending_ifccad_alpha_save = None;
             self.pending.pending_conversion_save = None;
@@ -1383,6 +1387,18 @@ impl OpenCADStudio {
                     if matches!(key.as_str(), "ENTER" | "RETURN")))
             {
                 return self.choose_spreadsheet_drop(false);
+            }
+            // Enter does not export when a reference stays behind.
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.active_modal == Some(super::ModalKind::ExportReferences)
+                && (matches!(
+                    &msg,
+                    Message::CommandLine(CommandLineMsg::Submit | CommandLineMsg::Finalize)
+                ) || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
+                    if matches!(key.as_str(), "ENTER" | "RETURN")))
+                && self.pending.pending_export.as_ref().is_some_and(|pending| pending.export.left_out.is_empty())
+            {
+                return self.on_export_confirmed();
             }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {

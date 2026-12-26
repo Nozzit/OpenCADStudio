@@ -50,6 +50,8 @@ pub mod tds_import;
 pub mod tds_legacy;
 pub mod thumbnail;
 pub mod transmit;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod export_references;
 pub mod transmit_zip;
 pub mod update_check;
 pub use crate::catalog::visual_styles;
@@ -565,6 +567,27 @@ pub fn load_bytes_for_edit(
     }
     let (outcome, session) = ocs_save::read_ifccad_for_edit(&bytes)?;
     finalize_loaded_outcome(path, outcome).map(|outcome| (outcome.document, session))
+}
+
+/// What a DWG or DXF of `version` has no place for: drawing properties aside,
+/// objects without bytes of that version, MTEXT data and multiline review notes.
+pub fn cad_losses(doc: &Document, ext: &str, version: document::DxfVersion) -> Vec<String> {
+    let mut losses = Vec::new();
+    if ext == "dxf" {
+        losses.extend(dropped_on_dxf_save(doc, version));
+    } else {
+        let dropped = dropped_on_save_count(doc, version, false);
+        if dropped > 0 {
+            losses.push(crate::tr!("ifccad-ui", "dropped", count = dropped.to_string()));
+        }
+    }
+    losses.extend(
+        mtext_losses_on_save(doc, version, ext == "dxf")
+            .into_iter()
+            .map(|(loss, count)| loss.message(count)),
+    );
+    losses.extend(review_note_losses_on_save(doc, ext, version));
+    losses
 }
 
 /// [`load_file`] for a drawing that is saved again; see [`load_bytes_for_edit`].

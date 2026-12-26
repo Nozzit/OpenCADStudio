@@ -2078,6 +2078,8 @@ pub(crate) struct PendingWork {
     pending_startup_modals: std::collections::VecDeque<ModalKind>,
     /// The save held back while that modal asks.
     pending_conversion_save: Option<PendingConversionSave>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pending_export: Option<PendingExport>,
     pending_ifccad_alpha_save: Option<PendingConversionSave>,
     /// Third-party native plugins blocked at startup/discovery awaiting first-load
     /// consent or re-consent after an on-disk binary change.
@@ -3074,6 +3076,14 @@ pub(super) struct PendingNativeThumbnailSave {
     allow_conversion_loss: bool,
 }
 
+/// An export that waits for the answer to its questions, each with the files it
+/// is about.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct PendingExport {
+    export: crate::io::export_references::PreparedExport,
+    questions: Vec<(String, Vec<String>)>,
+}
+
 /// A save waiting on the conversion-loss modal; "Save anyway" replays it.
 #[derive(Debug, Clone)]
 pub(super) enum PendingConversionSave {
@@ -3693,6 +3703,8 @@ impl OpenCADStudio {
                 pending_web_thumbnail_save: None,
                 pending_startup_modals: std::collections::VecDeque::new(),
                 pending_conversion_save: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                pending_export: None,
                 pending_ifccad_alpha_save: None,
                 pending_plugin_approvals: Vec::new(),
                 pending_command_editor_text: None,

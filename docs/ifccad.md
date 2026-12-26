@@ -35,7 +35,14 @@ always apply.
 ## Exchange with DWG and DXF
 
 **File → Export DWG/DXF** (`DWGOUT`) writes a copy for someone else. The drawing
-keeps its own file, its name and its unsaved changes.
+keeps its own file, its name and its unsaved changes. A DWG or DXF cannot refer to
+an `.ifccad` or `.ifcx` drawing, so those references are written along as DWG:
+`plan.dwg` gets the folder `plan-xref` beside it. Other references stay where they
+are. Before anything is written, one window names what is replaced, what cannot go
+along, what gets lost in a reference, and which of those drawings are open with
+unsaved changes: the export has what is on disk. The copy never replaces a DWG or
+DXF that the drawing refers to. **Save As → DWG** and `--export` without a window
+refuse a drawing with such a reference.
 
 ## Try the current drawing workflow
 
