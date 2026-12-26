@@ -208,6 +208,8 @@ mod settings;
 mod open;
 mod save;
 mod save_preview;
+#[cfg(not(target_arch = "wasm32"))]
+mod export_drawing;
 mod autosave;
 pub(in crate::app) mod plot;
 
@@ -414,6 +416,9 @@ mod minimized_save_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod save_failure_session_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod export_drawing_tests;
 
 /// Folder of the session locks, one per running editor.
 #[cfg(not(target_arch = "wasm32"))]

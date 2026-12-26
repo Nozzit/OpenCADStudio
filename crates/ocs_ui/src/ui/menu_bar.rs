@@ -92,6 +92,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Sep,
             Cmd("Save", "QSAVE", "Ctrl+S"),
             Cmd("Save As...", "SAVEAS", "Ctrl+Shift+S"),
+            Cmd("Export DWG/DXF...", "DWGOUT", ""),
             Cmd("Export...", "EXPORT", ""),
             Cmd("Export STL", "STLOUT", ""),
             Cmd("Export STEP AP214", "STEPOUT", ""),

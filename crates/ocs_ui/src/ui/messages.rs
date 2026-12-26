@@ -1353,6 +1353,12 @@ pub enum SaveMsg {
     /// Native background save/autosave completed.
     #[cfg(not(target_arch = "wasm32"))]
     Finished(SaveOutcome),
+    /// The window for a DWG or DXF copy (DWGOUT).
+    #[cfg(not(target_arch = "wasm32"))]
+    Export,
+    /// The copy was written, or why it was not.
+    #[cfg(not(target_arch = "wasm32"))]
+    Exported(std::path::PathBuf, Result<(), String>),
     /// Retry the failed save after the other application releases the file.
     #[cfg(not(target_arch = "wasm32"))]
     FileInUseRetry,

@@ -1119,6 +1119,39 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_dxfout
 ));
 
+/// DWGOUT: a DWG or DXF copy for someone else, which leaves the drawing with
+/// its own file. The web has no file of its own to keep: Save As does it there.
+#[cfg(target_arch = "wasm32")]
+fn start_dwgout(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(Task::done(Message::Save(SaveMsg::As)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_dwgout(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let name = command_text.trim()["DWGOUT".len()..].trim().trim_matches('"');
+    if !name.is_empty() {
+        return Some(app.export_to_typed_path(i, name));
+    }
+    if app.file_name_on_command_line() {
+        use crate::command::CadCommand;
+        let command = crate::command::FreeTextValuePromptCommand::new("DWGOUT", "Enter export file name:");
+        app.command_line.push_info(&command.prompt());
+        app.tabs[i].active_cmd = Some(Box::new(command));
+        return Some(Task::none());
+    }
+    Some(Task::done(Message::Save(SaveMsg::Export)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["DWGOUT"],
+    start_dwgout
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "DWGOUT ",
+    start: start_dwgout,
+});
+
 /// OOPS — restore the objects removed by the most recent ERASE,
 /// without undoing any work done since.
 fn start_oops(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

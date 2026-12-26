@@ -787,6 +787,13 @@ impl OpenCADStudio {
                 task
             }
             #[cfg(not(target_arch = "wasm32"))]
+            SaveMsg::Export => self.open_export_dialog(),
+            #[cfg(not(target_arch = "wasm32"))]
+            SaveMsg::Exported(path, result) => {
+                self.on_exported(path, result);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             SaveMsg::FileInUseRetry => self.on_save_file_in_use_retry(),
             #[cfg(not(target_arch = "wasm32"))]
             SaveMsg::FileInUseSaveAs => self.on_save_file_in_use_save_as(),

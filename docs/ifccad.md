@@ -32,6 +32,11 @@ settings for an existing IFCCAD drawing. The experimental-format notice appears
 at your first save as IFCCAD, not for every drawing. Conversion loss checks
 always apply.
 
+## Exchange with DWG and DXF
+
+**File → Export DWG/DXF** (`DWGOUT`) writes a copy for someone else. The drawing
+keeps its own file, its name and its unsaved changes.
+
 ## Try the current drawing workflow
 
 1. Open a DWG/DXF drawing or create a small drawing in OCS.

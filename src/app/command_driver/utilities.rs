@@ -1891,9 +1891,10 @@ impl OpenCADStudio {
             || (tokens[0].eq_ignore_ascii_case("UNDO")
                 && (tokens[1].parse::<usize>().is_ok()
                     || crate::app::commands::is_undo_option(tokens[1])))
-            // A path after OPEN / SAVEAS may hold spaces; it is one answer.
+            // A path after OPEN / SAVEAS / DWGOUT may hold spaces; it is one answer.
             || tokens[0].eq_ignore_ascii_case("OPEN")
             || tokens[0].eq_ignore_ascii_case("SAVEAS")
+            || tokens[0].eq_ignore_ascii_case("DWGOUT")
             // A calculator expression may hold spaces; it is one answer.
             || tokens[0].eq_ignore_ascii_case("CAL")
             || tokens[0].eq_ignore_ascii_case("QUICKCALC")

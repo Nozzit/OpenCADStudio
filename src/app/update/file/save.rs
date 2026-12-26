@@ -2366,6 +2366,7 @@ impl OpenCADStudio {
                 } else {
                     ("DWG Files", "dwg")
                 };
+            let title = if self.save_dialog.exporting { crate::t!("Export") } else { crate::t!("Save Drawing As") };
             let close = self.close_save_dialog_window();
             // macOS: a parentless panel opened while the Save As dialog
             // closes loses the key window and dismisses itself (#3055);
@@ -2392,7 +2393,7 @@ impl OpenCADStudio {
                 let close = Task::batch(
                     std::iter::once(close).chain(own.into_iter().map(iced::window::close)),
                 );
-                let title = crate::t!("Save Drawing As").to_string();
+                let title = title.to_string();
                 let filter_label = filter_label.to_string();
                 let filter_ext = filter_ext.to_string();
                 let pick = iced::window::run(window_id, move |parent| {
@@ -2414,7 +2415,7 @@ impl OpenCADStudio {
             let pick = Task::perform(
                 async move {
                     let mut dlg = crate::sys::file_dialog()
-                        .set_title(crate::t!("Save Drawing As").as_ref())
+                        .set_title(title.as_ref())
                         .set_file_name(default_name)
                         .add_filter(filter_label, &[filter_ext]);
                     if let Some(dir) = seed_dir {
@@ -2645,6 +2646,9 @@ impl OpenCADStudio {
             }
             return Task::none();
         };
+        if self.save_dialog.exporting {
+            return self.on_export_path_picked(path);
+        }
         let (path, taken) = self.follow_typed_extension(path);
         if taken {
             return self.on_save_dialog_confirm();
@@ -2703,7 +2707,7 @@ impl OpenCADStudio {
     /// `plan.ifcx.dwg`. Whether the file is there is part of the answer: that
     /// dialog has not asked about replacing it.
     #[cfg(not(target_arch = "wasm32"))]
-    fn follow_typed_extension(&mut self, picked: std::path::PathBuf) -> (std::path::PathBuf, bool) {
+    pub(super) fn follow_typed_extension(&mut self, picked: std::path::PathBuf) -> (std::path::PathBuf, bool) {
         let dialog = &mut self.save_dialog;
         let (listed, version) = crate::io::parse_save_format(&dialog.save_dialog_format);
         let has = |path: &std::path::Path, ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));

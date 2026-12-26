@@ -515,6 +515,7 @@ pub fn ribbon_commands() -> &'static HashMap<String, (&'static str, IconKind)> {
             ("SAVE", "Save", crate::icon_assets::SAVE),
             ("QSAVE", "Save", crate::icon_assets::SAVE),
             ("SAVEAS", "Save As", crate::icon_assets::FILE_EXPORT),
+            ("DWGOUT", "Export DWG/DXF", crate::icon_assets::FILE_EXPORT),
             ("EXPORT", "Export", crate::icon_assets::FILE_EXPORT),
             ("EXPORTPDF", "Export PDF", crate::icon_assets::FILE_EXPORT),
             ("CLOSE", "Close", crate::icon_assets::CLOSE),

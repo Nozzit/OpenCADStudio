@@ -47,6 +47,7 @@ impl OpenCADStudio {
         // document) — so Save-As round-trips the format instead of silently
         // re-targeting it. A new/unsaved drawing has no source format, so it
         // uses the application-wide default chosen in Options (#529).
+        self.save_dialog.exporting = false;
         self.save_dialog.save_dialog_format = if self.tabs[tab_idx].current_path.is_some() {
             self.recovered_save_format(tab_idx)
         } else {

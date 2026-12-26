@@ -2194,6 +2194,8 @@ pub(crate) struct SaveDialogState {
     typed_folder: Option<PathBuf>,
     /// True when triggered from the unsaved-changes flow.
     save_dialog_for_unsaved: bool,
+    /// The window writes a DWG or DXF copy and leaves the drawing as it is.
+    exporting: bool,
 }
 
 
@@ -3748,6 +3750,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 typed_folder: None,
                 save_dialog_for_unsaved: false,
+                exporting: false,
             },
             tool_ui: ToolWindowUi {
                 tool_palettes: Default::default(),

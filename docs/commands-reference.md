@@ -309,7 +309,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `WIPEOUT` | `WO` | Creates a polygonal background mask object that conceals underlying objects with the current background color. *Tip:* Run WIPEOUT -> Frames -> Off before final plotting to hide boundary outlines while keeping objects concealed underneath. |
 | `XLINE` | `XL` | Creates an infinite construction line in both directions. *Tip:* Sub-options include H (Horizontal), V (Vertical), A (Angle), B (Bisect angle), and O (Offset distance). |
 
-### Import, export & references (47)
+### Import, export & references (48)
 
 | Command | Aliases | Description |
 |---|---|---|
@@ -329,6 +329,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `DWFADJUST` | — | Adjusts a DWF underlay. † |
 | `DWFATTACH` | — | Menu: DWF Underlay.... |
 | `DWFCLIP` | — | Clips a DWF underlay. † |
+| `DWGOUT` | — | Writes a DWG or DXF copy; the drawing keeps its own file. |
 | `EXPORT` | `EXP` | Menu: Export.... |
 | `EXPORTPDF` | `EPDF` | Exports the drawing to PDF. † |
 | `EXPORTSTEP` | — | Exports solids to a STEP file. † |
