@@ -129,7 +129,7 @@ impl Ribbon {
 }
 
 /// The application menu's commands: icon, label, shortcut and command.
-pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str); 9] {
+pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str); 10] {
     [
         (
             icons::DOC_NEW,
@@ -167,6 +167,12 @@ pub(super) fn commands() -> [(&'static [u8], String, &'static str, &'static str)
             crate::t!("Close All").into_owned(),
             "",
             "CLOSEALL",
+        ),
+        (
+            icons::FILE_EXPORT,
+            crate::t!("Export DWG/DXF...").into_owned(),
+            "",
+            "DWGOUT",
         ),
         (
             icons::DOC,

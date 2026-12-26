@@ -974,6 +974,7 @@ impl OpenCADStudio {
                     | "SAVEAS"
                     | "SAVEALL"
                     | "WBLOCK"
+                    | "DWGOUT"
                     | "EXPORT"
                     | "ETRANSMIT"
                     | "ARCHIVE"
@@ -2081,6 +2082,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SAVE",
         "SAVEAS",
         "DXFOUT",
+        "DWGOUT",
         "SCALETEXT",
         // Set or multiply the X, Y and Z scale of block references.
         "BSCALE",

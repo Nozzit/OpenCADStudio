@@ -283,6 +283,7 @@ impl OpenCADStudio {
             Some(K::BlockSaveAs) => crate::t!("Save Block As").into_owned(),
             Some(K::PointStyle) => crate::tr!("modal", "point-style"),
             Some(K::AttributeEditor) => crate::tr!("modal", "attribute-editor"),
+            Some(K::SaveDialog) if self.save_dialog.exporting => crate::t!("Export DWG/DXF").into_owned(),
             Some(K::SaveDialog) => crate::tr!("modal", "save-drawing-as"),
             Some(K::Recovery) => crate::tr!("modal", "recovery-report"),
             Some(K::MissingFonts) => crate::t!("Missing fonts").into_owned(),
@@ -2852,6 +2853,7 @@ fn save_as_dialog_window(
         _ => "DWG",
     };
     let year = &state.cad_version;
+    let formats: &[&str] = if state.exporting { &["DWG", "DXF"] } else { &["DWG", "DXF", "DWT", "IFCCAD", "IFCX"] };
     let mut items: Vec<Element<'_, Message>> = Vec::new();
     #[cfg(target_arch = "wasm32")]
     {
@@ -2863,7 +2865,7 @@ fn save_as_dialog_window(
     }
     items.push(labeled_pick_list(
         t!("Format:"),
-        ["DWG", "DXF", "DWT", "IFCCAD", "IFCX"].map(crate::io::save_format_label).to_vec(),
+        formats.iter().copied().map(crate::io::save_format_label).collect::<Vec<_>>(),
         Some(crate::io::save_format_label(kind)),
         move |label| Message::Save(SaveMsg::DialogFormatChanged(match label.split(' ').next() {
             Some("DWT") => "DWT 2018".to_owned(),
@@ -2991,7 +2993,7 @@ fn save_as_dialog_window(
     let actions = row![
         Space::new().width(Fill),
         dialog_button_styled_opt(
-            t!("Save"),
+            if state.exporting { t!("Export") } else { t!("Save") },
             crate::ui::style::form::on_enter_maybe(
                 (!preview.pending && preview.error.is_none())
                     .then_some(Message::Save(SaveMsg::DialogConfirm)),
