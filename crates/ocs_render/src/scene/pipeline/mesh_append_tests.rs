@@ -66,7 +66,7 @@ fn drawn(meshes: &[std::sync::Arc<MeshLodSet>]) -> std::collections::BTreeMap<u6
                 set.entity_handle().expect("an object").value(),
                 format!(
                     "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-                    lod.verts, lod.verts_low, lod.indices, lod.color, set.edge_color, set.world_aabb, set.z_aabb,
+                    lod.verts, lod.verts_low, lod.indices, set.display_color(), set.edge_color, set.world_aabb, set.z_aabb,
                 ),
             )
         })

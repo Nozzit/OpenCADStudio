@@ -10816,12 +10816,10 @@ impl Scene {
                 .is_some_and(|material| material.handle.is_some());
             // The object's own transparency, on top of its material's.
             let alpha = style.0[3] * set.material.as_ref().map_or(1.0, |material| material.opacity);
-            for mesh in &mut set.lods {
-                if !attached_material {
-                    mesh.color[0..3].copy_from_slice(&style.0[0..3]);
-                }
-                mesh.color[3] = alpha;
-            }
+            set.instance_color = set.display_color().map(|own| {
+                let [r, g, b, _] = if attached_material { own } else { style.0 };
+                [r, g, b, alpha]
+            });
             if let Some(material) = set.material.as_mut() {
                 if !attached_material {
                     material.diffuse[0..3].copy_from_slice(&style.0[0..3]);
@@ -10830,12 +10828,9 @@ impl Scene {
             }
         }
         if self.visibility_revealed(handle) {
-            for mesh in &mut set.lods {
-                mesh.color = crate::scene::cache::block_cache::fade_toward_bg(
-                    mesh.color,
-                    self.current_bg(),
-                );
-            }
+            set.instance_color = set.display_color().map(|color| {
+                crate::scene::cache::block_cache::fade_toward_bg(color, self.current_bg())
+            });
             if let Some(material) = set.material.as_mut() {
                 material.diffuse = crate::scene::cache::block_cache::fade_toward_bg(
                     material.diffuse,

@@ -72,30 +72,24 @@ impl MeshMetrics {
     }
 }
 
-/// Mesh arrays are shared with block placements and display snapshots.
+/// Mesh arrays are shared with block placements, mesh lists and display
+/// snapshots; changing one that is shared copies it first. A placement has no
+/// arrays of its own, so an empty one takes no memory.
 #[derive(Clone, Debug)]
 pub enum MeshArray<T> {
-    Owned(Vec<T>),
+    Empty(Vec<T>),
     Shared(std::sync::Arc<Vec<T>>),
 }
 
 impl<T> Default for MeshArray<T> {
     fn default() -> Self {
-        Self::Owned(Vec::new())
+        Self::Empty(Vec::new())
     }
 }
 
 impl<T> From<Vec<T>> for MeshArray<T> {
     fn from(data: Vec<T>) -> Self {
-        Self::Owned(data)
-    }
-}
-
-impl<T> MeshArray<T> {
-    fn share(&mut self) {
-        if let Self::Owned(data) = self {
-            *self = Self::Shared(std::sync::Arc::new(std::mem::take(data)));
-        }
+        Self::Shared(std::sync::Arc::new(data))
     }
 }
 
@@ -104,7 +98,7 @@ impl<T> std::ops::Deref for MeshArray<T> {
 
     fn deref(&self) -> &Self::Target {
         match self {
-            Self::Owned(data) => data,
+            Self::Empty(data) => data,
             Self::Shared(data) => data,
         }
     }
@@ -112,8 +106,11 @@ impl<T> std::ops::Deref for MeshArray<T> {
 
 impl<T: Clone> std::ops::DerefMut for MeshArray<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
+        if let Self::Empty(data) = self {
+            *self = std::mem::take(data).into();
+        }
         match self {
-            Self::Owned(data) => data,
+            Self::Empty(data) => data,
             Self::Shared(data) => std::sync::Arc::make_mut(data),
         }
     }
@@ -230,7 +227,8 @@ pub struct MeshLodSet {
     pub instance_transform: Option<document::types::Transform>,
     /// Parent INSERT selected for this rendered block instance.
     pub instance_handle: Option<document::Handle>,
-    /// Effective colour after INSERT inheritance, without copying the mesh.
+    /// The colour this set is drawn in, by its layer or its INSERT, where it is
+    /// not that of the meshes it shares.
     pub instance_color: Option<[f32; 4]>,
     /// Colour of the edge and silhouette lines when it differs from the
     /// faces': colour 7 drawn against the background it sits on.
@@ -470,10 +468,6 @@ impl MeshLodSet {
         if self.triangle_bvhs.len() != self.lods.len() {
             self.triangle_bvhs = new_triangle_bvh_slots(self.lods.len());
         }
-        self.lods.share();
-        self.edge_verts.share();
-        self.edge_verts_low.share();
-        self.curved_gens.share();
         self.instance_source = Some(std::sync::Arc::new(MeshInstanceSource {
             handle,
             lods: self.lods.clone(),

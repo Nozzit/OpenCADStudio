@@ -103,9 +103,6 @@ impl Scene {
                 let mut set = set.clone();
                 set.edge_color = Some(view::render::adapt_to_bg(color, self.current_bg()));
                 set.instance_color = Some(color);
-                for mesh in &mut set.lods {
-                    mesh.color = color;
-                }
                 set
             })
         });

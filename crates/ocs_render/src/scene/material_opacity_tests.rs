@@ -32,7 +32,7 @@ fn drawn_alpha(opacity: f64, transparency: f64) -> (f32, f32) {
     assert_eq!(sets.len(), 1);
     let material = sets[0].material.as_ref().expect("a material");
     assert_eq!(material.handle, Some(handle));
-    (material.diffuse[3], sets[0].lods[0].color[3])
+    (material.diffuse[3], sets[0].display_color().expect("a colour")[3])
 }
 
 fn assert_alpha(drawn: (f32, f32), expected: f32) {
@@ -54,4 +54,26 @@ fn an_object_s_own_transparency_adds_to_its_material_s() {
 fn an_opaque_material_leaves_the_object_as_transparent_as_it_is() {
     assert_alpha(drawn_alpha(1.0, 0.0), 1.0);
     assert_alpha(drawn_alpha(1.0, 50.0), 0.5);
+}
+
+#[test]
+fn a_mesh_follows_its_layer_s_colour_without_a_copy_of_its_own() {
+    let mut scene = Scene::new();
+    let mut mesh = PolyfaceMesh::new();
+    for (x, y) in [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0)] {
+        mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
+    }
+    mesh.add_face(PolyfaceFace::triangle(1, 2, 3));
+    let handle = scene.add_entity(EntityType::PolyfaceMesh(mesh));
+    for (aci, rgb) in [(1, [1.0, 0.0, 0.0]), (5, [0.0, 0.0, 1.0])] {
+        scene.session.document.layers.get_mut("0").expect("layer 0").color = document::types::Color::Index(aci);
+        scene.bump_geometry();
+        let sets = scene.meshes_arc();
+        assert_eq!(sets[0].display_color().expect("a colour")[..3], rgb);
+        let own = &scene.models.meshes[&handle];
+        assert_eq!(sets[0].lods.as_ptr(), own.lods.as_ptr());
+        assert_eq!(sets[0].edge_verts.len(), 6);
+        assert_eq!(sets[0].edge_verts.as_ptr(), own.edge_verts.as_ptr());
+        assert_eq!(sets[0].edge_verts_low.as_ptr(), own.edge_verts_low.as_ptr());
+    }
 }
